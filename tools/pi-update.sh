@@ -11,9 +11,9 @@
 # installs them, after checking the SHA-256 checksum published with the release. The previous
 # version is copied to /opt/matterbridge/plugin-backup/<version> first.
 #
-# The repository is private, so this needs a GitHub token that can only read it, in
-# /etc/wyze-plugin-update/token (root-only). It is sent only to api.github.com, never shown,
-# and never put on a command line.
+# No GitHub token is needed (the repository is public). If /etc/wyze-plugin-update/token exists
+# (root-only, from when the repository was private), it is still used: sent only to
+# api.github.com, never shown and never put on a command line. It can be deleted.
 set -euo pipefail
 
 REPO="zmanuel1234/matterbridge-wyze-robovac-plus"
@@ -36,18 +36,20 @@ if [ "${1:-}" = restore ]; then
   echo "Restored $v and restarted Matterbridge."
   exit 0
 fi
-[ -r "$TOKEN_FILE" ] || die "no GitHub token in $TOKEN_FILE (see the runbook: 'Updates from GitHub')"
 for c in curl python3 sha256sum systemctl; do command -v "$c" >/dev/null || die "$c is missing"; done
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' < "$TOKEN_FILE")" > "$WORK/auth"
+touch "$WORK/auth"
 chmod 600 "$WORK/auth"
+if [ -r "$TOKEN_FILE" ]; then
+  printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' < "$TOKEN_FILE")" > "$WORK/auth"
+fi
 
 api() {   # api URL [ACCEPT] -> body on stdout
   curl -fsSL --proto '=https' -K "$WORK/auth" -H "Accept: ${2:-application/vnd.github+json}" \
        -H "X-GitHub-Api-Version: 2022-11-28" "$1" \
-    || die "GitHub request failed ($1). Is the token valid and allowed to read $REPO?"
+    || die "GitHub request failed ($1). If $TOKEN_FILE exists, delete it or check the token."
 }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
