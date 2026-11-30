@@ -89,8 +89,10 @@ if [ -n "${1:-}" ]; then
   cp "$1" "$WORK/"
   TGZ="$WORK/$(basename "$1")"
 else
-  [ -r "$TOKEN_FILE" ] || die "no GitHub token in $TOKEN_FILE; pass a .tgz file instead"
-  printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' < "$TOKEN_FILE")" > "$WORK/auth"; chmod 600 "$WORK/auth"
+  touch "$WORK/auth"; chmod 600 "$WORK/auth"   # no token needed: the repository is public
+  if [ -r "$TOKEN_FILE" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' < "$TOKEN_FILE")" > "$WORK/auth"
+  fi
   api() { curl -fsSL --proto '=https' -K "$WORK/auth" -H "Accept: ${2:-application/vnd.github+json}" \
             -H "X-GitHub-Api-Version: 2022-11-28" "$1" || die "GitHub request failed ($1)"; }
   json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }

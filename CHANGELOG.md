@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.11 - 2026-11-29
+
+No change to how the plugin works.
+
+- The plugin's description is "Wyze RoboVac Plus" again: Matterbridge shows it as the plugin's name in its log lines and plugin list, where 1.3.10's longer sentence made every line long.
+- `tools/pi-update.sh` (`wyze-plugin-update`) no longer needs a GitHub token, now that the repository is public; neither does `tools/migrate-to-plus.sh`. A token left in `/etc/wyze-plugin-update/token` is still used and can be deleted.
+
 ## 1.3.10 - 2026-11-29
 
 No change to how the plugin works.
