@@ -1,5 +1,11 @@
 # Changelog
- 
+
+## 1.3.10 - 2026-11-29
+
+No change to how the plugin works.
+
+- Development only: the same checks, lint setup and issue forms as the author's other plugins; CI retries only npm's broken signature answers, and they no longer fail the build for development-only packages; the CHANGELOG's title is "# Changelog" like the others.
+
 ## 1.3.9 - 2026-11-27
 
 No change to how the plugin works.
