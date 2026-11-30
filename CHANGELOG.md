@@ -4,6 +4,7 @@
 
 No change to how the plugin works.
 
+- npm's description of the plugin is worded like the author's other plugins.
 - Development only: the same checks, lint setup and issue forms as the author's other plugins; CI retries only npm's broken signature answers, and they no longer fail the build for development-only packages; the CHANGELOG's title is "# Changelog" like the others.
 
 ## 1.3.9 - 2026-11-27
