@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 - 2026-12-05
+
+New ways to keep the Wyze login off the computer or out of reach of other users. Existing settings work as before; the only visible change is a new startup warning when the Wyze password sits in a config file every user can read.
+
+- **`passwordFile`, `apiKeyFile`, `totpKeyFile`:** the password, API key and 2FA seed can be read from files of their own (full path, `~/` allowed) instead of the settings, so they are no longer in Matterbridge's config file or shown on the settings page. A file that is set always wins; one that is missing, empty, unreadable or given as a relative path is reported as an error and never falls back to the setting. A file every user of the computer can read gives a warning with the `chmod` to fix it (shared only with a group is fine). The error for a value that isn't a full path doesn't repeat the value, in case a secret was pasted there.
+- **Running on the saved login alone:** username, password, Key Id and Api Key are no longer required settings. They are needed for the first login only; with them empty and a saved login, the plugin starts with an info line instead of an error and keeps renewing that login. If Wyze refuses to renew it, the log says which settings to enter (naming the file when a credential file can't be read), instead of "Missing Wyze settings", and the saved tokens are kept in case a later renewal works. Without a saved login, a missing setting is still an error.
+- A warning at startup when Matterbridge's config file for this plugin holds a Wyze secret and every user of the computer can read it (Matterbridge creates it that way), with the `chmod` to fix it. The plugin never changes that file itself.
+- The "missing settings" message names the settings as they are called on the settings page (`username` rather than `email`).
+
 ## 1.3.11 - 2026-11-29
 
 No change to how the plugin works.

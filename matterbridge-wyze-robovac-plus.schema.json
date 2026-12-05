@@ -2,12 +2,6 @@
   "title": "Matterbridge Wyze RoboVac Plus plugin",
   "description": "matterbridge-wyze-robovac-plus",
   "type": "object",
-  "required": [
-    "username",
-    "password",
-    "key_id",
-    "api_key"
-  ],
   "properties": {
     "name": {
       "description": "Plugin name",
@@ -46,36 +40,54 @@
     },
     "username": {
       "title": "Wyze Username (E-Mail Address)",
-      "description": "The e-mail address used for your Wyze account (Required for the plugin to work)",
+      "description": "The e-mail address used for your Wyze account. Needed for the first login to Wyze, and again whenever Wyze ends the saved login. Once the plugin has logged in it runs on its saved login, so this may be left empty (see the README).",
       "type": "string",
       "default": ""
     },
     "password": {
       "title": "Password",
-      "description": "The password used for your Wyze account (Required for the plugin to work)",
+      "description": "The password used for your Wyze account. Needed for the first login to Wyze, and again whenever Wyze ends the saved login. Once the plugin has logged in it runs on its saved login, so this may be left empty (see the README). Leave empty when using Password file.",
       "type": "string",
       "default": "",
       "ui:widget": "password"
     },
     "key_id": {
       "title": "Key Id",
-      "description": "The Key Id that was generated for your Wyze account (Required for the plugin to work)",
+      "description": "The Key Id that was generated for your Wyze account. Needed for the first login to Wyze, and again whenever Wyze ends the saved login. Once the plugin has logged in it runs on its saved login, so this may be left empty (see the README).",
       "type": "string",
       "default": ""
     },
     "api_key": {
       "title": "Api Key",
-      "description": "The Api Key that was generated for your Wyze account (Required for the plugin to work)",
+      "description": "The Api Key that was generated for your Wyze account. Needed for the first login to Wyze, and again whenever Wyze ends the saved login. Once the plugin has logged in it runs on its saved login, so this may be left empty (see the README). Leave empty when using Api Key file.",
       "type": "string",
       "default": "",
       "ui:widget": "password"
     },
     "totpKey": {
       "title": "2FA authenticator seed (optional)",
-      "description": "Only if your Wyze account uses an authenticator app for two-factor authentication: the secret key shown when you set up the app (the text behind the QR code), not a 6-digit code. Used only when the plugin has to log in from scratch. SMS 2FA cannot be used by the plugin.",
+      "description": "Only if your Wyze account uses an authenticator app for two-factor authentication: the secret key shown when you set up the app (the text behind the QR code), not a 6-digit code. Used only when the plugin has to log in from scratch. SMS 2FA cannot be used by the plugin. Leave empty when using 2FA seed file.",
       "type": "string",
       "default": "",
       "ui:widget": "password"
+    },
+    "passwordFile": {
+      "title": "Password file (optional)",
+      "description": "Optional, instead of password: the full path of a file holding only the Wyze password, e.g. /home/matterbridge/.secrets/wyze-password. Keeps it out of this settings page and Matterbridge's config file. The file must be readable by the user Matterbridge runs as (make it private with chmod 600). When set, password is ignored, and a file that can't be read stops the login rather than falling back to it.",
+      "type": "string",
+      "default": ""
+    },
+    "apiKeyFile": {
+      "title": "Api Key file (optional)",
+      "description": "Optional, instead of api_key: the full path of a file holding only the Wyze Api Key, e.g. /home/matterbridge/.secrets/wyze-api-key. Keeps it out of this settings page and Matterbridge's config file. The file must be readable by the user Matterbridge runs as (make it private with chmod 600). When set, api_key is ignored, and a file that can't be read stops the login rather than falling back to it.",
+      "type": "string",
+      "default": ""
+    },
+    "totpKeyFile": {
+      "title": "2FA seed file (optional)",
+      "description": "Optional, instead of totpKey: the full path of a file holding only the authenticator setup seed, e.g. /home/matterbridge/.secrets/wyze-totpkey. Keeps it out of this settings page and Matterbridge's config file. The file must be readable by the user Matterbridge runs as (make it private with chmod 600). When set, totpKey is ignored, and a file that can't be read stops the login rather than falling back to it.",
+      "type": "string",
+      "default": ""
     },
     "busyStatusCheckRefreshInterval": {
       "title": "Busy status Check Refresh Interval",

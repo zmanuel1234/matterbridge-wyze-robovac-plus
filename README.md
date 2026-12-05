@@ -98,6 +98,7 @@ Use the plugin's settings in the Matterbridge browser interface to enter your Wy
 ### Optional fields
 
 - **`totpKey`** – Only if your Wyze account uses an authenticator app for two-factor authentication. This is the secret key shown when you set up the app (the text behind the QR code), not a 6-digit code. It is used only when the plugin has to log in from scratch. SMS two-factor authentication cannot be used unattended.
+- **`passwordFile`**, **`apiKeyFile`**, **`totpKeyFile`** – Instead of `password`, `api_key` or `totpKey`: the full path of a file holding only that secret (see **Keeping your Wyze login private** below). A file set here is always used instead of the setting it replaces; one that can't be read is an error, never a quiet fallback to the setting.
 - **`pythonPath`** – The Python interpreter that has `wyze-sdk` installed, e.g. the `python` inside a virtual environment. Defaults to `python3`.
 - **`tokenFile`** – Where Wyze access/refresh tokens are cached (owner-only file). Defaults to `~/.matterbridge/wyze-robovac/tokens.json`. The plugin keeps a few small files next to it: the vacuum found last time (`vacuum.json`, used when Wyze can't be reached at startup) and the run-mode numbers (`run-modes.json`). A folder the plugin creates, or its own `wyze-robovac` folder, is made owner-only; an existing folder you name is left as it is.
 - **`busyStatusCheckRefreshInterval`** – Seconds between status checks while the vacuum is cleaning, paused or returning to the dock. Defaults to 45 (minimum 25, maximum 3600).
@@ -105,6 +106,21 @@ Use the plugin's settings in the Matterbridge browser interface to enter your Wy
 - **`idleStatusCheck2RefreshInterval`** – Seconds between status checks when docked and charging. Defaults to 60 (1 min, the minimum; maximum 3600).
 
 For troubleshooting detail, set Matterbridge's own log level to Debug. (The old `debugLevel` and `path2py_stubs` settings are gone and are ignored if still present.)
+
+### Keeping your Wyze login private
+
+Matterbridge saves the plugin's settings, password included, in its config file, by default `~/.matterbridge/matterbridge-wyze-robovac-plus.config.json`, which every user of the computer can usually read. The plugin warns at startup, with the file's real path, when that file holds a Wyze secret and every user can read it. Any of these helps; they can be combined:
+
+- **Make the file private:** `chmod 600 ~/.matterbridge/matterbridge-wyze-robovac-plus.config.json`, as the user Matterbridge runs as. Matterbridge keeps the file's permissions when it saves settings.
+- **Keep the secrets in files of their own** with `passwordFile`, `apiKeyFile` and `totpKeyFile`, and leave `password`, `api_key` and `totpKey` empty. Each file holds only the secret (a final line ending is ignored), must be readable by the user Matterbridge runs as, and should be private: the plugin warns when every user can read it (a file shared only with Matterbridge's group, mode 640, is fine). For example, as that user:
+
+  ```bash
+  mkdir -p ~/.secrets && chmod 700 ~/.secrets
+  (umask 077; read -rs -p 'Wyze password: ' p; echo; printf '%s' "$p" > ~/.secrets/wyze-password; unset p)
+  ```
+
+  then set `passwordFile` to the file's full path, for example `/home/matterbridge/.secrets/wyze-password` (`~/` also works). In Docker, the file must be inside the container; Docker secrets under `/run/secrets` work, though their usual mode 444 gets the warning, which can be ignored when only Matterbridge runs in that container.
+- **Run on the saved login alone.** The settings are needed only for the first login: from then on the plugin uses the access and refresh tokens it saved (`tokenFile`) and renews them itself. Once it has logged in, you can empty `username`, `password`, `key_id`, `api_key` and `totpKey` (or the files); the log then says the plugin is running on its saved login. If Wyze ever ends that login (a password change, a revoked session, or Wyze deciding it is too old), the plugin can't log in again by itself: the vacuum shows an error in Home and the log says which settings to enter, after which you restart the plugin. How long Wyze keeps a login going is not documented, so this trades convenience for keeping no password on the computer at all.
 
 ### How credentials are handled
 
@@ -144,7 +160,7 @@ npm run verify             # everything CI checks
 npm pack                   # checks dependencies, lints, builds and writes the .tgz
 ```
 
-The tests in `test/` run a real Matter server with the vacuum device, drive it through the plugin's command handlers against a fake wyze-sdk (`test/mock`), exercise the long-running Python helper (timeouts, crashes, token refresh, failed logins, credentials kept out of the process environment), and have Matterbridge's own plugin manager add the packed plugin. `npm run test:sdk`, run with the real wyze-sdk installed, checks that every wyze-sdk name the plugin relies on still exists. GitHub runs all of this on every push and once a week (`.github/workflows/test.yml`), the weekly run with the newest Matterbridge 3.x and wyze-sdk.
+The tests in `test/` run a real Matter server with the vacuum device, drive it through the plugin's command handlers against a fake wyze-sdk (`test/mock`), exercise the long-running Python helper (timeouts, crashes, token refresh, failed logins, running on a saved login alone, credentials kept out of the process environment), check the credential file settings and the warnings about secrets other users can read, and have Matterbridge's own plugin manager add the packed plugin. `npm run test:sdk`, run with the real wyze-sdk installed, checks that every wyze-sdk name the plugin relies on still exists. GitHub runs all of this on every push and once a week (`.github/workflows/test.yml`), the weekly run with the newest Matterbridge 3.x and wyze-sdk.
 
 ## License
 
