@@ -174,6 +174,8 @@ class _Lock:
 # ---------------------------------------------------------------------- login
 
 LOGIN_RETRY_SECONDS = 15 * 60
+# Wyze limiting logins (HTTP 429) without saying for how long: try again after this.
+RATE_LIMIT_SECONDS = 60
 
 
 def _creds_fingerprint():
@@ -186,8 +188,9 @@ def _creds_fingerprint():
 def _login_blocked():
     """
     After a failed full login, don't hammer Wyze on every status poll (repeated
-    bad logins can lock the account). Retry only after LOGIN_RETRY_SECONDS, or
-    straight away if the settings have changed since the failure.
+    bad logins can lock the account). Retry only after the wait recorded with the
+    failure (LOGIN_RETRY_SECONDS for a refused login, less when Wyze only asked to
+    slow down), or straight away if the settings have changed since the failure.
     """
     try:
         with open(_fail_file, "r", encoding="utf-8") as f:
@@ -196,18 +199,43 @@ def _login_blocked():
         return None
     if data.get("creds") != _creds_fingerprint():
         return None
-    wait = int(data.get("at", 0) + LOGIN_RETRY_SECONDS - time.time())
+    try:
+        pause = int(data.get("wait", LOGIN_RETRY_SECONDS))
+    except (TypeError, ValueError):
+        pause = LOGIN_RETRY_SECONDS
+    wait = int(data.get("at", 0) + pause - time.time())
     if wait <= 0:
         return None
     return (data.get("reason", "Wyze login failed") +
-            f" (not retrying for {wait // 60 + 1} min, or until the plugin settings change)")
+            f" (not retrying for {_duration(wait)}, or until the plugin settings change)")
 
 
-def _record_login_failure(reason):
+def _duration(seconds):
+    return f"{seconds} s" if seconds < 120 else f"{seconds // 60 + 1} min"
+
+
+def _record_login_failure(reason, wait=LOGIN_RETRY_SECONDS):
     try:
-        _write_private_json(_fail_file, {"at": int(time.time()), "creds": _creds_fingerprint(), "reason": reason})
+        _write_private_json(_fail_file, {"at": int(time.time()), "wait": int(wait), "creds": _creds_fingerprint(),
+                                         "reason": reason})
     except OSError:
         pass   # the login error itself is what gets reported
+
+
+def _http_status(err):
+    """The HTTP status of an error Wyze answered with (requests' HTTPError), else None."""
+    if type(err).__name__ != "HTTPError":
+        return None
+    return getattr(getattr(err, "response", None), "status_code", None)
+
+
+def _retry_after(err):
+    """Seconds from Wyze's Retry-After header, when it sent a usable one (1 s to 1 h)."""
+    try:
+        value = int(str(err.response.headers.get("Retry-After", "")).strip())
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return value if 1 <= value <= 3600 else None
 
 
 _SETTING_NAMES = {"WYZE_EMAIL": "username", "WYZE_PASSWORD": "password", "WYZE_KEY_ID": "key_id", "WYZE_API_KEY": "api_key"}
@@ -252,6 +280,24 @@ def _full_login(session_ended=False):
         raise AuthError(reason) from None
     except AuthError as e:
         _record_login_failure(str(e))
+        raise
+    except Exception as e:
+        # Wyze can answer a login with a bare HTTP error instead of an error message:
+        # 400 for a wrong password, 429 when it is limiting logins. Both are failed logins,
+        # so they pause further logins like a refused one; without this every status
+        # check tried again, which can get the account locked. Network trouble and
+        # server errors (5xx) are not the login's fault: retried at the next request.
+        status = _http_status(e)
+        if status == 429:
+            wait = _retry_after(e) or RATE_LIMIT_SECONDS
+            reason = "Wyze is limiting logins after too many recent attempts (HTTP 429)"
+            _record_login_failure(reason, wait)
+            raise AuthError(f"{reason}; trying again in {_duration(wait)}") from None
+        if status in (400, 401, 403):
+            reason = (f"Wyze login failed: Wyze refused the login (HTTP {status}). Check the username, password, "
+                      "Key Id, Api Key and 2FA seed (or their files)")
+            _record_login_failure(reason)
+            raise AuthError(reason) from None
         raise
     try:
         os.remove(_fail_file)

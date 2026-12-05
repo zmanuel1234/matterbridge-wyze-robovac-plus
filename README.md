@@ -124,7 +124,7 @@ Matterbridge saves the plugin's settings, password included, in its config file,
 
 ### How credentials are handled
 
-The plugin talks to Wyze through one Python helper process that it starts once and keeps running, so Python and wyze-sdk are loaded only once instead of for every command. Credentials are sent to that helper over its input pipe: they never appear on a command line, in a process environment or in the logs. The helper logs in at most once and then reuses a cached access token, refreshing it when it expires. If it stops answering for 90 seconds or exits, the plugin starts a new one. If a login fails, it waits 15 minutes (or until the settings change) before trying again. See `CHANGELOG.md` for details.
+The plugin talks to Wyze through one Python helper process that it starts once and keeps running, so Python and wyze-sdk are loaded only once instead of for every command. Credentials are sent to that helper over its input pipe: they never appear on a command line, in a process environment or in the logs. The helper logs in at most once and then reuses a cached access token, refreshing it when it expires. If it stops answering for 90 seconds or exits, the plugin starts a new one. If a login fails, it waits 15 minutes (or until the settings change) before trying again; when Wyze only asks it to slow down (HTTP 429), it waits as long as Wyze says, or one minute. See `CHANGELOG.md` for details.
 
 ## To Do
 

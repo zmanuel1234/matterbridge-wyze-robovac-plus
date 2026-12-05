@@ -16,6 +16,9 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   devices_error       true: devices_list() fails
   info_error          true: vacuums.info() fails (status checks)
   refresh_fault       "http401", "http503" or "network": how refresh_token() fails
+  login_fault         "http400", "http429", "http503" or "network": how a full login fails
+  retry_after         sent as the Retry-After header with login_fault "http429"
+  login_attempts      full logins tried, including failed ones (kept by the fake)
   current_map         index of the current map (set_current_map changes it)
   map_lag             info() calls that still report the old map after set_current_map
   hold                seconds devices_list() sleeps (to test timeouts)
@@ -157,6 +160,16 @@ class Client:
 
     def login(self):
         d = _st()
+        d["login_attempts"] = d.get("login_attempts", 0) + 1
+        _save(d)
+        fault = d.get("login_fault")   # Wyze answering the login with a bare HTTP error, or no answer
+        if fault == "network":
+            raise ConnectionError("Connection refused (test)")
+        if fault and fault.startswith("http"):
+            err = type("HTTPError", (OSError,), {})(f"{fault[4:]} Client Error (test)")
+            headers = {"Retry-After": str(d["retry_after"])} if d.get("retry_after") is not None else {}
+            err.response = NS(status_code=int(fault[4:]), headers=headers)
+            raise err
         if not self._key_id or not self._api_key:
             raise WyzeClientConfigurationError("Must provide a Wyze API key and id.")
         if self._password != d["password"]:
