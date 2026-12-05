@@ -24,7 +24,7 @@ import { type MatterbridgeEndpoint, MatterbridgeDynamicPlatform, type PlatformCo
 import { RoboticVacuumCleaner } from 'matterbridge/devices';
 import { type AnsiLogger, debugStringify } from 'matterbridge/logger';
 import { RvcRunMode, PowerSource, ServiceArea, RvcOperationalState, RvcCleanMode } from 'matterbridge/matter/clusters';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -159,22 +159,129 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     this.worker = new PyWorker({
       python: this.textSetting('pythonPath') || 'python3',
       script: path.join(this.helperDir(), 'wyze_worker.py'),
-      secrets: () => ({
-        WYZE_EMAIL: this.textSetting('username'),
-        WYZE_PASSWORD: this.textSetting('password'),
-        WYZE_KEY_ID: this.textSetting('key_id'),
-        WYZE_API_KEY: this.textSetting('api_key'),
-        WYZE_TOTP_KEY: this.textSetting('totpKey'),
-        WYZE_TOKEN_FILE: this.tokenFile(),
-      }),
+      // Read again whenever a helper starts, so a credential file fixed later is picked up.
+      secrets: () => {
+        const c = this.credentials().values;
+        return {
+          WYZE_EMAIL: c.username,
+          WYZE_PASSWORD: c.password,
+          WYZE_KEY_ID: c.key_id,
+          WYZE_API_KEY: c.api_key,
+          WYZE_TOTP_KEY: c.totpKey,
+          WYZE_TOKEN_FILE: this.tokenFile(),
+        };
+      },
       timeoutMs: 90_000,
       log: (m) => this.log.info(m),
     });
 
-    const missing = ['username', 'password', 'key_id', 'api_key'].filter((k) => !this.textSetting(k).trim());
-    if (missing.length > 0) {
+    this.checkCredentials();
+  }
+
+  // Secret settings that may instead be read from a file named by the "...File" setting.
+  static readonly CREDENTIAL_FILES : Record<string, string> = { password: 'passwordFile', api_key: 'apiKeyFile', totpKey: 'totpKeyFile' };
+  // Settings a full Wyze login needs. With a saved login (token) none of them is used.
+  static readonly LOGIN_SETTINGS = ['username', 'password', 'key_id', 'api_key'];
+
+  // A path as written in a setting: "~/..." is in the home folder of the user Matterbridge runs as.
+  expandPath(p : string) : string {
+    return p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : p;
+  }
+
+  /*
+   * The Wyze login settings, with each secret read from its file when one is set. A file
+   * that is set but can't be read gives an empty value and a problem, never the text
+   * setting instead: falling back would hide the mistake. Warnings are for files other
+   * users can read. Nothing here is logged; checkCredentials() does that once.
+   */
+  credentials() : { values : Record<string, string>, problems : string[], warnings : string[] } {
+    const values : Record<string, string> = {};
+    const problems : string[] = [];
+    const warnings : string[] = [];
+    for (const key of [...RoboVacMatterbridgeDynamicPlatform.LOGIN_SETTINGS, 'totpKey']) {
+      values[key] = this.textSetting(key).trim();
+      const fileKey = RoboVacMatterbridgeDynamicPlatform.CREDENTIAL_FILES[key];
+      const file = fileKey ? this.textSetting(fileKey).trim() : '';
+      if (!fileKey || !file) {
+        continue;
+      }
+      values[key] = '';
+      const full = this.expandPath(file);
+      if (!path.isAbsolute(full)) {
+        problems.push(`${fileKey} must be a full path (starting with / or ~/), not "${file}"`);
+        continue;
+      }
+      try {
+        values[key] = readFileSync(full, 'utf8').trim();
+        if (!values[key]) {
+          problems.push(`${fileKey} ${full} is empty`);
+        }
+        if (process.platform !== 'win32' && (statSync(full).mode & 0o077) !== 0) {
+          warnings.push(`${fileKey} ${full} can be read by other users of this computer; ` +
+            `make it private with: chmod 600 ${full}`);
+        }
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        problems.push(`${fileKey} ${full} can't be read (${code === 'ENOENT' ? 'no such file' :
+          code === 'EACCES' ? 'permission denied for the user Matterbridge runs as' : code ?? String(e)})`);
+      }
+    }
+    return { values, problems, warnings };
+  }
+
+  // A login saved by an earlier run (access and refresh token), which works without the login settings.
+  hasSavedLogin() : boolean {
+    try {
+      const t : unknown = JSON.parse(readFileSync(this.tokenFile(), 'utf8'));
+      return typeof t === 'object' && t !== null && !!(t as Record<string, unknown>).access_token
+        && !!(t as Record<string, unknown>).refresh_token;
+    } catch {
+      return false;
+    }
+  }
+
+  // At startup: report credential files that can't be used, secrets other users can read,
+  // and whether the plugin can log in or runs on its saved login alone.
+  checkCredentials() {
+    const { values, problems, warnings } = this.credentials();
+    for (const p of problems) {
+      this.log.error(`Wyze login setting: ${p}.`);
+    }
+    for (const w of warnings) {
+      this.log.warn(w);
+    }
+    this.warnIfConfigReadable();
+    const missing = RoboVacMatterbridgeDynamicPlatform.LOGIN_SETTINGS.filter((k) => !values[k]);
+    if (missing.length === 0) {
+      return;
+    }
+    if (this.hasSavedLogin()) {
+      this.log.info(`Running on the saved Wyze login (${missing.join(', ')} not set). ` +
+        'If Wyze ends that login, the plugin will ask for these settings again.');
+    } else {
       this.log.error(`Missing required setting(s): ${missing.join(', ')}. ` +
-        'A login will fail unless a valid saved token already exists.');
+        'They are needed for the first login to Wyze.');
+    }
+  }
+
+  // Matterbridge saves this plugin's settings in <matterbridgeDirectory>/<plugin>.config.json,
+  // readable by other users unless made private. Warn when it holds a secret: the file is
+  // Matterbridge's, so it is only pointed out, never changed.
+  warnIfConfigReadable() {
+    const dir = this.matterbridge.matterbridgeDirectory;
+    const name = this.textSetting('name');
+    const secrets = ['password', 'api_key', 'totpKey'].filter((k) => this.textSetting(k).trim());
+    if (process.platform === 'win32' || !dir || !name || secrets.length === 0) {
+      return;
+    }
+    const file = path.join(dir, `${name}.config.json`);
+    try {
+      if ((statSync(file).mode & 0o077) !== 0) {
+        this.log.warn(`${file} holds your Wyze ${secrets.join(', ')} and can be read by other users of this computer. ` +
+          `Make it private with: chmod 600 ${file} (or move the secrets to passwordFile, apiKeyFile, totpKeyFile).`);
+      }
+    } catch {
+      // No such file (settings passed another way) or not allowed to look: nothing to point out.
     }
   }
 
@@ -906,7 +1013,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   tokenFile() : string {
     const configured = this.textSetting('tokenFile').trim();
     if (configured) {
-      return configured.startsWith('~/') ? path.join(homedir(), configured.slice(2)) : configured;
+      return this.expandPath(configured);
     }
     return path.join(homedir(), '.matterbridge', 'wyze-robovac', 'tokens.json');
   }

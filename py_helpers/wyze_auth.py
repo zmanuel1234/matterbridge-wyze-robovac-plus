@@ -208,13 +208,22 @@ def _record_login_failure(reason):
         pass   # the login error itself is what gets reported
 
 
-def _full_login():
+_SETTING_NAMES = {"WYZE_EMAIL": "username", "WYZE_PASSWORD": "password", "WYZE_KEY_ID": "key_id", "WYZE_API_KEY": "api_key"}
+
+
+def _full_login(session_ended=False):
     blocked = _login_blocked()
     if blocked:
         raise AuthError(blocked)
-    missing = [k for k in ("WYZE_EMAIL", "WYZE_PASSWORD", "WYZE_KEY_ID", "WYZE_API_KEY") if not _creds[k]]
+    missing = [_SETTING_NAMES[k] for k in _SETTING_NAMES if not _creds[k]]
     if missing:
-        raise AuthError("Missing Wyze settings: " + ", ".join(m.replace("WYZE_", "").lower() for m in missing))
+        if session_ended:
+            # Running on a saved login with the login settings left empty, and Wyze has
+            # now refused to extend that login: only the user can supply a new one.
+            raise AuthError("Wyze ended the saved login and a new login is needed. Enter "
+                            + ", ".join(missing) + " in the plugin settings (or the password, "
+                            "api key and 2FA seed as files) and restart the plugin.")
+        raise AuthError("Missing Wyze settings: " + ", ".join(missing))
     totp = _creds["WYZE_TOTP_KEY"].replace(" ", "").upper() or None
     try:
         client = Client(
@@ -281,7 +290,7 @@ def _reauth(stale_token):
             else:
                 _save_tokens(client)
                 return client
-        return _full_login()
+        return _full_login(session_ended=cached is not None)
 
 
 def get_client():
