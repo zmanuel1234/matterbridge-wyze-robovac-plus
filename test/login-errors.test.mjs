@@ -47,15 +47,15 @@ test('HTTP 400 at login: changed settings are tried at once', async () => {
 });
 
 test('HTTP 429 at login: waits as long as Wyze asks, then logs in', async () => {
-  W.set({ login_fault: 'http429', retry_after: 2 });
+  W.set({ login_fault: 'http429', retry_after: 3 });
   const w = worker();
   assert.equal((await w.request('getVacuumStatus', [NICK])).stderr,
-    'Wyze is limiting logins after too many recent attempts (HTTP 429); trying again in 2 s');
+    'Wyze is limiting logins after too many recent attempts (HTTP 429); trying again in 3 s');
   const n = attempts();
-  assert.match((await w.request('getVacuumStatus', [NICK])).stderr, /\(HTTP 429\) \(not retrying for [12] s/);
+  assert.match((await w.request('getVacuumStatus', [NICK])).stderr, /\(HTTP 429\) \(not retrying for [123] s\)$/);
   assert.equal(attempts(), n, 'paused, not retried');
   W.set({ login_fault: null });
-  await sleep(2200);
+  await sleep(3200);
   const r = await w.request('getVacuumStatus', [NICK]);
   assert.equal(r.ok, true, r.stderr);
   assert.equal(attempts(), n + 1);
@@ -91,4 +91,63 @@ test('a pause file from 1.4.0 (no "wait") still means 15 min', async () => {
   delete old.wait;
   fs.writeFileSync(f, JSON.stringify(old));
   assert.match((await worker().request('getVacuumStatus', [NICK])).stderr, /not retrying for 15 min/);
+});
+
+// The pause file, for tests that move a recorded pause into the past.
+const failFile = () => `${W.tokenFile}.loginfail`;
+const readFail = () => JSON.parse(fs.readFileSync(failFile(), 'utf8'));
+function endPause() {
+  const d = readFail();
+  fs.writeFileSync(failFile(), JSON.stringify({ ...d, at: Date.now() / 1000 - d.wait - 1 }));
+}
+
+test('the whole pause is kept, even a short one (no rounding off the end)', async () => {
+  // 1.4.1's first draft rounded the start down and the rest down too: a 2 s pause lasted
+  // under a second, a 1 s pause not at all.
+  W.set({ login_fault: 'http429', retry_after: 2 });
+  const w = worker();
+  assert.match((await w.request('getVacuumStatus', [NICK])).stderr, /trying again in 2 s$/);
+  const n = attempts();
+  assert.match((await w.request('getVacuumStatus', [NICK])).stderr, /not retrying for [12] s\)$/);
+  assert.equal(attempts(), n);
+});
+
+test('429s in a row without Retry-After: the pause doubles, up to 15 min', async () => {
+  W.set({ login_fault: 'http429' });
+  const w = worker();
+  const waits = [];
+  for (let i = 0; i < 6; i++) {
+    await w.request('getVacuumStatus', [NICK]);
+    waits.push(readFail().wait);
+    endPause();
+  }
+  assert.deepEqual(waits, [60, 120, 240, 480, 900, 900]);
+  // A 429 long after the last one starts again at a minute
+  fs.writeFileSync(failFile(), JSON.stringify({ ...readFail(), at: Date.now() / 1000 - 3600 }));
+  await w.request('getVacuumStatus', [NICK]);
+  assert.equal(readFail().wait, 60);
+});
+
+test('a 429 pause is kept when the settings change (it is about how often, not what)', async () => {
+  W.set({ login_fault: 'http429', retry_after: 30 });
+  await worker().request('getVacuumStatus', [NICK]);
+  const n = attempts();
+  const r = await worker(() => ({ ...W.secrets(), WYZE_KEY_ID: 'another-key-id' })).request('getVacuumStatus', [NICK]);
+  assert.match(r.stderr, /\(HTTP 429\) \(not retrying for \d+ s\)$/);
+  assert.equal(attempts(), n);
+});
+
+test('Retry-After as an HTTP date is understood', async () => {
+  W.set({ login_fault: 'http429', retry_after: new Date(Date.now() + 10_000).toUTCString() });
+  assert.match((await worker().request('getVacuumStatus', [NICK])).stderr, /trying again in (9|10|11) s$/);
+  const wait = readFail().wait;
+  assert.ok(wait > 8 && wait <= 11, String(wait));
+});
+
+test('minutes are rounded up: 120 s is "2 min", 300 s "5 min"', async () => {
+  for (const [retryAfter, shown] of [[120, '2 min'], [300, '5 min']]) {
+    fs.rmSync(failFile(), { force: true });
+    W.set({ login_fault: 'http429', retry_after: retryAfter });
+    assert.match((await worker().request('getVacuumStatus', [NICK])).stderr, new RegExp(`trying again in ${shown}$`));
+  }
 });

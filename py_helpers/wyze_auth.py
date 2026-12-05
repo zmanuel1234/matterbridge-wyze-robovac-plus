@@ -19,10 +19,13 @@ lock file stops concurrent helpers from logging in or refreshing at the same tim
 """
 
 import builtins
+import datetime
+import email.utils
 import fcntl
 import hashlib
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -192,32 +195,48 @@ def _login_blocked():
     failure (LOGIN_RETRY_SECONDS for a refused login, less when Wyze only asked to
     slow down), or straight away if the settings have changed since the failure.
     """
-    try:
-        with open(_fail_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
+    data = _read_failure()
+    if not isinstance(data, dict):
         return None
-    if data.get("creds") != _creds_fingerprint():
+    rate_limited = bool(data.get("rate_limited"))
+    # A 429 is about how often logins come, not about the settings: changed settings
+    # still wait. After a refused login, changed settings are tried at once.
+    if not rate_limited and data.get("creds") != _creds_fingerprint():
         return None
+    left = _pause_left(data)
+    if left <= 0:
+        return None
+    return (data.get("reason", "Wyze login failed") + f" (not retrying for {_duration(left)}"
+            + (")" if rate_limited else ", or until the plugin settings change)"))
+
+
+def _pause_left(data):
+    """Seconds left of a recorded pause (a float; 0 or less when it is over)."""
     try:
-        pause = int(data.get("wait", LOGIN_RETRY_SECONDS))
+        pause = float(data.get("wait", LOGIN_RETRY_SECONDS))
+        at = float(data.get("at", 0))
     except (TypeError, ValueError):
-        pause = LOGIN_RETRY_SECONDS
-    wait = int(data.get("at", 0) + pause - time.time())
-    if wait <= 0:
-        return None
-    return (data.get("reason", "Wyze login failed") +
-            f" (not retrying for {_duration(wait)}, or until the plugin settings change)")
+        pause, at = LOGIN_RETRY_SECONDS, 0.0
+    return at + pause - time.time()
 
 
 def _duration(seconds):
-    return f"{seconds} s" if seconds < 120 else f"{seconds // 60 + 1} min"
+    seconds = math.ceil(seconds)
+    return f"{seconds} s" if seconds < 120 else f"{math.ceil(seconds / 60)} min"
 
 
-def _record_login_failure(reason, wait=LOGIN_RETRY_SECONDS):
+def _read_failure():
     try:
-        _write_private_json(_fail_file, {"at": int(time.time()), "wait": int(wait), "creds": _creds_fingerprint(),
-                                         "reason": reason})
+        with open(_fail_file, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _record_login_failure(reason, wait=LOGIN_RETRY_SECONDS, rate_limited=False):
+    try:
+        _write_private_json(_fail_file, {"at": time.time(), "wait": wait, "rate_limited": rate_limited,
+                                         "creds": _creds_fingerprint(), "reason": reason})
     except OSError:
         pass   # the login error itself is what gets reported
 
@@ -230,12 +249,40 @@ def _http_status(err):
 
 
 def _retry_after(err):
-    """Seconds from Wyze's Retry-After header, when it sent a usable one (1 s to 1 h)."""
+    """Seconds from Wyze's Retry-After header (a number of seconds or an HTTP date),
+    when it sent a usable one: 1 s to 1 h."""
     try:
-        value = int(str(err.response.headers.get("Retry-After", "")).strip())
-    except (AttributeError, TypeError, ValueError):
+        raw = str(err.response.headers.get("Retry-After", "") or "").strip()
+    except (AttributeError, TypeError):
         return None
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        try:
+            when = email.utils.parsedate_to_datetime(raw)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=datetime.timezone.utc)
+            value = when.timestamp() - time.time()
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
     return value if 1 <= value <= 3600 else None
+
+
+def _rate_limit_wait(err):
+    """How long to pause after a 429: what Wyze asks, else a minute, doubled for each
+    429 in a row without a Retry-After (up to 15 min), so logins don't keep it going."""
+    asked = _retry_after(err)
+    if asked:
+        return asked
+    last = _read_failure()
+    if isinstance(last, dict) and last.get("rate_limited") and _pause_left(last) > -RATE_LIMIT_SECONDS:
+        try:
+            return min(float(last.get("wait", RATE_LIMIT_SECONDS)) * 2, LOGIN_RETRY_SECONDS)
+        except (TypeError, ValueError):
+            pass
+    return RATE_LIMIT_SECONDS
 
 
 _SETTING_NAMES = {"WYZE_EMAIL": "username", "WYZE_PASSWORD": "password", "WYZE_KEY_ID": "key_id", "WYZE_API_KEY": "api_key"}
@@ -289,9 +336,9 @@ def _full_login(session_ended=False):
         # server errors (5xx) are not the login's fault: retried at the next request.
         status = _http_status(e)
         if status == 429:
-            wait = _retry_after(e) or RATE_LIMIT_SECONDS
+            wait = _rate_limit_wait(e)
             reason = "Wyze is limiting logins after too many recent attempts (HTTP 429)"
-            _record_login_failure(reason, wait)
+            _record_login_failure(reason, wait, rate_limited=True)
             raise AuthError(f"{reason}; trying again in {_duration(wait)}") from None
         if status in (400, 401, 403):
             reason = (f"Wyze login failed: Wyze refused the login (HTTP {status}). Check the username, password, "
