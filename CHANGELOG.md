@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1 - 2026-12-05
+
+Wyze answering a login with a bare HTTP error now counts as a failed login.
+
+- Wyze sometimes answers a login with an HTTP status instead of an error message: 400 for a wrong password or 2FA seed, 429 when it is limiting logins after too many attempts. The plugin logged these as an unclear "Wyze request failed: HTTPError" and, unlike a refused login, tried again at every status check, which can get an account locked.
+- A 400, 401 or 403 now gives "Wyze login failed: Wyze refused the login (HTTP 400). Check the username, password, Key Id, Api Key and 2FA seed (or their files)" and pauses logins for 15 minutes, or until the settings change, like a refused login always did.
+- A 429 gives "Wyze is limiting logins after too many recent attempts (HTTP 429)" and pauses logins for as long as Wyze's Retry-After asks (seconds or a date, 1 s to 1 h). Without one the pause is a minute, doubled for each 429 in a row up to 15 minutes, so the plugin's own logins don't keep the limit going. Changed settings don't skip this pause: it is about how often logins come, not about what they send.
+- Server errors (5xx) and network trouble are unchanged: tried again at the next request.
+
 ## 1.4.0 - 2026-12-05
 
 New ways to keep the Wyze login off the computer or out of reach of other users. Existing settings work as before; the only visible change is a new startup warning when the Wyze password sits in a config file every user can read.
