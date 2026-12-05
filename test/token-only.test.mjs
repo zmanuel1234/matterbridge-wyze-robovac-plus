@@ -34,8 +34,8 @@ test('Wyze refusing the saved login with no login settings: says what to enter, 
   const logins = W.read().logins;
   const r = await w.request('vacuumStartClean', [NICK]);
   assert.equal(r.ok, false);
-  assert.equal(r.stderr, 'Wyze ended the saved login and a new login is needed. Enter username, password, key_id, api_key ' +
-    'in the plugin settings (or the password, api key and 2FA seed as files) and restart the plugin.');
+  assert.equal(r.stderr, 'Wyze ended the saved login and a new login is needed. Fix or enter username, password, key_id, api_key ' +
+    'in the plugin settings (password and api_key may also be given as files) and restart the plugin.');
   assert.deepEqual([W.read().logins, W.events()], [logins, []]);
   W.set({ refresh_fault: null });
 });
@@ -48,6 +48,25 @@ test('the saved login is kept after a refusal, so a later good refresh still wor
   W.set({ refresh_fault: null });
   const r = await w.request('getVacuumStatus', [NICK]);
   assert.equal(r.ok, true, r.stderr);
+});
+
+test('a password file that can\'t be read is named as such, even with the other settings present', async () => {
+  const w = worker(() => ({ ...W.secrets(''), WYZE_UNREADABLE: 'password' }));
+  W.set({ valid_access: 'expired-by-test', refresh_fault: 'http401' });
+  const r = await w.request('getVacuumStatus', [NICK]);
+  assert.equal(r.stderr, 'Wyze ended the saved login and a new login is needed. Fix or enter passwordFile (can\'t be read, ' +
+    'see the plugin\'s startup log) in the plugin settings and restart the plugin.');
+  W.set({ refresh_fault: null });
+});
+
+test('a refused refresh with the login settings present still logs in (no change)', async () => {
+  const w = worker(() => W.secrets());
+  W.set({ valid_access: 'expired-by-test', refresh_fault: 'http401' });
+  const logins = W.read().logins;
+  const r = await w.request('getVacuumStatus', [NICK]);
+  assert.equal(r.ok, true, r.stderr);
+  assert.equal(W.read().logins, logins + 1);
+  W.set({ refresh_fault: null });
 });
 
 test('no saved login and no settings: the plain "missing" message, as before', async () => {

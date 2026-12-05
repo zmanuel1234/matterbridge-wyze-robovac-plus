@@ -109,17 +109,17 @@ For troubleshooting detail, set Matterbridge's own log level to Debug. (The old 
 
 ### Keeping your Wyze login private
 
-Matterbridge saves the plugin's settings, password included, in `~/.matterbridge/matterbridge-wyze-robovac-plus.config.json`, a file other users of the computer can usually read. The plugin warns at startup when that file holds a Wyze secret and others can read it. Any of these helps; they can be combined:
+Matterbridge saves the plugin's settings, password included, in its config file, by default `~/.matterbridge/matterbridge-wyze-robovac-plus.config.json`, which every user of the computer can usually read. The plugin warns at startup, with the file's real path, when that file holds a Wyze secret and every user can read it. Any of these helps; they can be combined:
 
 - **Make the file private:** `chmod 600 ~/.matterbridge/matterbridge-wyze-robovac-plus.config.json`, as the user Matterbridge runs as. Matterbridge keeps the file's permissions when it saves settings.
-- **Keep the secrets in files of their own** with `passwordFile`, `apiKeyFile` and `totpKeyFile`, and leave `password`, `api_key` and `totpKey` empty. Each file holds only the secret (a final line ending is ignored), must be readable by the user Matterbridge runs as, and should be private: the plugin warns when other users can read it. For example, as that user:
+- **Keep the secrets in files of their own** with `passwordFile`, `apiKeyFile` and `totpKeyFile`, and leave `password`, `api_key` and `totpKey` empty. Each file holds only the secret (a final line ending is ignored), must be readable by the user Matterbridge runs as, and should be private: the plugin warns when every user can read it (a file shared only with Matterbridge's group, mode 640, is fine). For example, as that user:
 
   ```bash
   mkdir -p ~/.secrets && chmod 700 ~/.secrets
   (umask 077; read -rs -p 'Wyze password: ' p; echo; printf '%s' "$p" > ~/.secrets/wyze-password; unset p)
   ```
 
-  then set `passwordFile` to the file's full path, for example `/home/matterbridge/.secrets/wyze-password` (`~/` also works). In Docker, the file must be inside the container.
+  then set `passwordFile` to the file's full path, for example `/home/matterbridge/.secrets/wyze-password` (`~/` also works). In Docker, the file must be inside the container; Docker secrets under `/run/secrets` work, though their usual mode 444 gets the warning, which can be ignored when only Matterbridge runs in that container.
 - **Run on the saved login alone.** The settings are needed only for the first login: from then on the plugin uses the access and refresh tokens it saved (`tokenFile`) and renews them itself. Once it has logged in, you can empty `username`, `password`, `key_id`, `api_key` and `totpKey` (or the files); the log then says the plugin is running on its saved login. If Wyze ever ends that login (a password change, a revoked session, or Wyze deciding it is too old), the plugin can't log in again by itself: the vacuum shows an error in Home and the log says which settings to enter, after which you restart the plugin. How long Wyze keeps a login going is not documented, so this trades convenience for keeping no password on the computer at all.
 
 ### How credentials are handled

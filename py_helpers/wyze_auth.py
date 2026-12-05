@@ -66,6 +66,8 @@ builtins.input = _no_prompt
 # Read the secrets once, then drop them from the environment so nothing this
 # process might start later inherits them.
 _creds = {k: (os.environ.pop(k, "") or "").strip() for k in _ENV_KEYS}
+# Settings whose file (passwordFile, ...) is set but can't be used; names only, no secrets.
+_unreadable = {n for n in (os.environ.pop("WYZE_UNREADABLE", "") or "").split(",") if n}
 _token_file = os.path.expanduser(
     os.environ.get("WYZE_TOKEN_FILE", "~/.matterbridge/wyze-robovac/tokens.json")
 )
@@ -209,20 +211,30 @@ def _record_login_failure(reason):
 
 
 _SETTING_NAMES = {"WYZE_EMAIL": "username", "WYZE_PASSWORD": "password", "WYZE_KEY_ID": "key_id", "WYZE_API_KEY": "api_key"}
+_FILE_SETTINGS = {"password": "passwordFile", "api_key": "apiKeyFile"}
+
+
+def _missing_settings():
+    """The login settings without a value, a setting whose file can't be used named by that file."""
+    names = [_SETTING_NAMES[k] for k in _SETTING_NAMES if not _creds[k]]
+    return [f"{_FILE_SETTINGS[n]} (can't be read, see the plugin's startup log)" if n in _unreadable else n
+            for n in names]
 
 
 def _full_login(session_ended=False):
     blocked = _login_blocked()
     if blocked:
         raise AuthError(blocked)
-    missing = [_SETTING_NAMES[k] for k in _SETTING_NAMES if not _creds[k]]
+    missing = _missing_settings()
     if missing:
         if session_ended:
             # Running on a saved login with the login settings left empty, and Wyze has
             # now refused to extend that login: only the user can supply a new one.
-            raise AuthError("Wyze ended the saved login and a new login is needed. Enter "
-                            + ", ".join(missing) + " in the plugin settings (or the password, "
-                            "api key and 2FA seed as files) and restart the plugin.")
+            files_help = (" (password and api_key may also be given as files)"
+                          if any(n in ("password", "api_key") for n in missing) else "")
+            raise AuthError("Wyze ended the saved login and a new login is needed. Fix or enter "
+                            + ", ".join(missing) + " in the plugin settings" + files_help
+                            + " and restart the plugin.")
         raise AuthError("Missing Wyze settings: " + ", ".join(missing))
     totp = _creds["WYZE_TOTP_KEY"].replace(" ", "").upper() or None
     try:

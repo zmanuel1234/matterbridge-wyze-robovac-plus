@@ -5,6 +5,7 @@ import '@matter/nodejs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { AnsiLogger, LogLevel } from 'matterbridge/logger';
 import initializePlugin from '../dist/index.js';
@@ -84,25 +85,28 @@ test('a file that can\'t be used is an error and never falls back to the setting
   const { lines, secrets } = plugin({ passwordFile: missing, apiKeyFile: 'relative/key', totpKeyFile: secretFile('empty', '\n') });
   const errors = of(lines, 'error').join('\n');
   assert.match(errors, new RegExp(`passwordFile ${missing} can't be read \\(no such file\\)`));
-  assert.match(errors, /apiKeyFile must be a full path \(starting with \/ or ~\/\), not "relative\/key"/);
+  assert.match(errors, /apiKeyFile must be the full path of a file \(starting with \/ or ~\/\)/);
+  assert.equal(lines.some((l) => l.includes('relative/key')), false, 'the value is not logged: it may be a pasted secret');
   assert.match(errors, /totpKeyFile .*empty is empty/);
-  assert.match(errors, /Missing required setting\(s\): password, api_key/);
+  assert.match(errors, /Missing required setting\(s\): passwordFile, apiKeyFile\./, 'the file is what needs fixing');
   const s = secrets();
   assert.deepEqual([s.WYZE_PASSWORD, s.WYZE_API_KEY], ['', ''], 'no fallback to the inline password / api key');
 });
 
 test('"~/" in a file setting is the home folder of the user Matterbridge runs as', () => {
   const { p } = plugin({});
-  assert.equal(p.expandPath('~/x/y'), path.join(process.env.HOME ?? '', 'x', 'y'));
+  assert.equal(p.expandPath('~/x/y'), path.join(os.homedir(), 'x', 'y'));
   assert.equal(p.expandPath('/abs/y'), '/abs/y');
 });
 
-test('a secret file other users can read: warning with the fix, still used', { skip: !posix }, () => {
+test('a secret file every user can read: warning with the fix, still used; group-readable is fine', { skip: !posix }, () => {
   const f = secretFile('open', 'open-pw', 0o644);
   const { lines, secrets } = plugin({ passwordFile: f });
   assert.deepEqual(of(lines, 'error'), []);
   assert.deepEqual(of(lines, 'warn'), [`warn: passwordFile ${f} can be read by other users of this computer; make it private with: chmod 600 ${f}`]);
   assert.equal(secrets().WYZE_PASSWORD, 'open-pw');
+  fs.chmodSync(f, 0o640);   // shared with the Matterbridge user's group on purpose
+  assert.deepEqual(of(plugin({ passwordFile: f }).lines, 'warn'), []);
 });
 
 test('Matterbridge\'s config file: warned when others can read it and it holds a secret', { skip: !posix }, () => {
@@ -115,9 +119,11 @@ test('Matterbridge\'s config file: warned when others can read it and it holds a
   // No secret in the settings (files, or token-only): nothing to point out
   w = of(plugin({ password: '', api_key: '', passwordFile: secretFile('a', 'x'), apiKeyFile: secretFile('b', 'y') }).lines, 'warn');
   assert.deepEqual(w, []);
-  // Private file: nothing to point out
-  fs.chmodSync(configFile, 0o600);
-  assert.deepEqual(of(plugin({}).lines, 'warn'), []);
+  // Private, or only for the group: nothing to point out
+  for (const mode of [0o600, 0o640]) {
+    fs.chmodSync(configFile, mode);
+    assert.deepEqual(of(plugin({}).lines, 'warn'), [], mode.toString(8));
+  }
   fs.rmSync(configFile);
   assert.deepEqual(of(plugin({}).lines, 'warn'), [], 'no file: nothing to point out');
 });
@@ -128,7 +134,14 @@ test('token-only: no login settings, a saved login: info, not an error', () => {
   const { lines } = plugin({ username: '', password: '', key_id: '', api_key: '' });
   assert.deepEqual(of(lines, 'error'), []);
   assert.ok(of(lines, 'info').some((l) =>
-    l.includes('Running on the saved Wyze login (username, password, key_id, api_key not set)')), lines.join('\n'));
+    l.includes('Running on the saved Wyze login (username, password, key_id, api_key not set or not usable)')), lines.join('\n'));
+});
+
+test('the helper is told which settings\' files can\'t be used (names only), not the inline values', () => {
+  const { secrets } = plugin({ passwordFile: path.join(W.dir, 'secrets', 'nope'), apiKeyFile: secretFile('k2', 'file-key') });
+  const s = secrets();
+  assert.deepEqual([s.WYZE_UNREADABLE, s.WYZE_PASSWORD, s.WYZE_API_KEY], ['password', '', 'file-key']);
+  assert.equal(plugin({}).secrets().WYZE_UNREADABLE, '');
 });
 
 test('no login settings and no saved login (or a damaged one): error, as before', () => {
@@ -146,6 +159,6 @@ test('no login settings and no saved login (or a damaged one): error, as before'
 
 test('settings that aren\'t text are no setting, also for the file settings', () => {
   const { lines, secrets } = plugin({ passwordFile: { x: 1 }, apiKeyFile: 42 });
-  assert.match(of(lines, 'error').join('\n'), /apiKeyFile must be a full path .*"42"/);
+  assert.match(of(lines, 'error').join('\n'), /apiKeyFile must be the full path of a file/);
   assert.equal(secrets().WYZE_PASSWORD, 'pw', 'an object is no file setting, so the password setting is used');
 });

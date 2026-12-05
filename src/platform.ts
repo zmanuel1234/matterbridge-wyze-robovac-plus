@@ -161,13 +161,15 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       script: path.join(this.helperDir(), 'wyze_worker.py'),
       // Read again whenever a helper starts, so a credential file fixed later is picked up.
       secrets: () => {
-        const c = this.credentials().values;
+        const { values: c, unreadable } = this.credentials();
         return {
           WYZE_EMAIL: c.username,
           WYZE_PASSWORD: c.password,
           WYZE_KEY_ID: c.key_id,
           WYZE_API_KEY: c.api_key,
           WYZE_TOTP_KEY: c.totpKey,
+          // Names of settings whose file can't be used (no secret), so a login error can say so.
+          WYZE_UNREADABLE: unreadable.join(','),
           WYZE_TOKEN_FILE: this.tokenFile(),
         };
       },
@@ -185,7 +187,13 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
 
   // A path as written in a setting: "~/..." is in the home folder of the user Matterbridge runs as.
   expandPath(p : string) : string {
-    return p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : p;
+    return p.startsWith('~/') || p.startsWith('~\\') ? path.join(homedir(), p.slice(2)) : p;
+  }
+
+  // Readable by every user of this computer. Group-readable is left alone: a secret shared with
+  // the Matterbridge user's group (root:matterbridge 0640) is a deliberate setup.
+  static worldReadable(file : string) : boolean {
+    return process.platform !== 'win32' && (statSync(file).mode & 0o004) !== 0;
   }
 
   /*
@@ -194,10 +202,11 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
    * setting instead: falling back would hide the mistake. Warnings are for files other
    * users can read. Nothing here is logged; checkCredentials() does that once.
    */
-  credentials() : { values : Record<string, string>, problems : string[], warnings : string[] } {
+  credentials() : { values : Record<string, string>, problems : string[], warnings : string[], unreadable : string[] } {
     const values : Record<string, string> = {};
     const problems : string[] = [];
     const warnings : string[] = [];
+    const unreadable : string[] = [];   // settings whose file is set but gave no value
     for (const key of [...RoboVacMatterbridgeDynamicPlatform.LOGIN_SETTINGS, 'totpKey']) {
       values[key] = this.textSetting(key).trim();
       const fileKey = RoboVacMatterbridgeDynamicPlatform.CREDENTIAL_FILES[key];
@@ -208,25 +217,30 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       values[key] = '';
       const full = this.expandPath(file);
       if (!path.isAbsolute(full)) {
-        problems.push(`${fileKey} must be a full path (starting with / or ~/), not "${file}"`);
+        // The value is not repeated: a secret pasted into the file setting by mistake
+        // must not end up in the log.
+        problems.push(`${fileKey} must be the full path of a file (starting with / or ~/)`);
+        unreadable.push(key);
         continue;
       }
       try {
         values[key] = readFileSync(full, 'utf8').trim();
         if (!values[key]) {
           problems.push(`${fileKey} ${full} is empty`);
+          unreadable.push(key);
         }
-        if (process.platform !== 'win32' && (statSync(full).mode & 0o077) !== 0) {
+        if (RoboVacMatterbridgeDynamicPlatform.worldReadable(full)) {
           warnings.push(`${fileKey} ${full} can be read by other users of this computer; ` +
             `make it private with: chmod 600 ${full}`);
         }
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
         problems.push(`${fileKey} ${full} can't be read (${code === 'ENOENT' ? 'no such file' :
-          code === 'EACCES' ? 'permission denied for the user Matterbridge runs as' : code ?? String(e)})`);
+          code === 'EACCES' ? 'permission denied for the user Matterbridge runs as' : code ?? 'unknown error'})`);
+        unreadable.push(key);
       }
     }
-    return { values, problems, warnings };
+    return { values, problems, warnings, unreadable };
   }
 
   // A login saved by an earlier run (access and refresh token), which works without the login settings.
@@ -243,7 +257,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   // At startup: report credential files that can't be used, secrets other users can read,
   // and whether the plugin can log in or runs on its saved login alone.
   checkCredentials() {
-    const { values, problems, warnings } = this.credentials();
+    const { values, problems, warnings, unreadable } = this.credentials();
     for (const p of problems) {
       this.log.error(`Wyze login setting: ${p}.`);
     }
@@ -251,12 +265,14 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       this.log.warn(w);
     }
     this.warnIfConfigReadable();
-    const missing = RoboVacMatterbridgeDynamicPlatform.LOGIN_SETTINGS.filter((k) => !values[k]);
+    // A setting whose file can't be used is named by its file, which is what needs fixing.
+    const missing = RoboVacMatterbridgeDynamicPlatform.LOGIN_SETTINGS.filter((k) => !values[k])
+      .map((k) => unreadable.includes(k) ? RoboVacMatterbridgeDynamicPlatform.CREDENTIAL_FILES[k] : k);
     if (missing.length === 0) {
       return;
     }
     if (this.hasSavedLogin()) {
-      this.log.info(`Running on the saved Wyze login (${missing.join(', ')} not set). ` +
+      this.log.info(`Running on the saved Wyze login (${missing.join(', ')} not set or not usable). ` +
         'If Wyze ends that login, the plugin will ask for these settings again.');
     } else {
       this.log.error(`Missing required setting(s): ${missing.join(', ')}. ` +
@@ -271,12 +287,12 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     const dir = this.matterbridge.matterbridgeDirectory;
     const name = this.textSetting('name');
     const secrets = ['password', 'api_key', 'totpKey'].filter((k) => this.textSetting(k).trim());
-    if (process.platform === 'win32' || !dir || !name || secrets.length === 0) {
+    if (!dir || !name || secrets.length === 0) {
       return;
     }
     const file = path.join(dir, `${name}.config.json`);
     try {
-      if ((statSync(file).mode & 0o077) !== 0) {
+      if (RoboVacMatterbridgeDynamicPlatform.worldReadable(file)) {
         this.log.warn(`${file} holds your Wyze ${secrets.join(', ')} and can be read by other users of this computer. ` +
           `Make it private with: chmod 600 ${file} (or move the secrets to passwordFile, apiKeyFile, totpKeyFile).`);
       }
