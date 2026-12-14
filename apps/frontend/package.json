@@ -1,0 +1,26 @@
+{
+  "name": "matterbridge-wyze-robovac-plus-frontend",
+  "version": "1.0.0",
+  "description": "The status page of matterbridge-wyze-robovac-plus, shown in Matterbridge (built to apps/frontend/build)",
+  "author": "Manuel Zamfir (based on Luligu/matterbridge-plugin-template's frontend by Luca Liguori)",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@mui/icons-material": "9.6.0",
+    "@mui/material": "9.6.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.1"
+  }
+}

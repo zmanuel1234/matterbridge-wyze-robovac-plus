@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 - 2026-12-14
+
+A read-only status page in the Matterbridge UI.
+
+- Matterbridge now shows a globe icon for the plugin (in its row and in the vacuum's row on the Home page) that opens the plugin's page: the vacuum's state as Home sees it, what is wrong if anything (in words, with Wyze's fault name), battery, run mode, suction, when Wyze last answered, and the rooms by floor with the ones picked in Home. It refreshes every 5 seconds while open.
+- Read-only: the page gets the state from the plugin (`GET api/vacuum`, from memory: no extra Wyze calls) and nothing else is answered; no setting, login detail or token is ever part of it.
+- The plugin's behaviour is otherwise unchanged. The package now also holds the page (`apps/frontend/build`, about 400 kB).
+
 ## 1.5.0 - 2026-12-14
 
 Moved onto the Matterbridge plugin template. The plugin works as before: the built code is the same as 1.4.1's (apart from dropping source-map comments that pointed at files never shipped).

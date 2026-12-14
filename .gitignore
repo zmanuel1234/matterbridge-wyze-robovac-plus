@@ -16,6 +16,7 @@ dist/
 
 # ---- This repository ----
 # Build and test leftovers, and a Matterbridge started from this folder.
+apps/frontend/build/
 .cache/
 coverage/
 temp/

@@ -19,10 +19,13 @@ test('the package has the right files and nothing else', () => {
   assert.ok(tgz, 'npm pack made a .tgz');
   const files = execFileSync('tar', ['tzf', path.join(tmp, tgz)], { encoding: 'utf8' }).trim().split('\n').map((f) => f.replace(/^package\//, '')).sort();
   for (const f of ['dist/index.js', 'dist/platform.js', 'dist/pyWorker.js', 'py_helpers/wyze_auth.py', 'py_helpers/wyze_worker.py',
-    'matterbridge-wyze-robovac-plus.schema.json', 'matterbridge-wyze-robovac-plus.config.json', 'NOTICE', 'package.json', 'README.md', 'LICENSE']) {
+    'matterbridge-wyze-robovac-plus.schema.json', 'matterbridge-wyze-robovac-plus.config.json', 'NOTICE', 'package.json', 'README.md', 'LICENSE',
+    'apps/frontend/build/index.html']) {   // the status page: Matterbridge shows it when this file is in the package
     assert.ok(files.includes(f), `${f} is in the package`);
   }
-  assert.deepEqual(files.filter((f) => /^(test|src|node_modules)\/|\.ts$|tsbuildinfo|__pycache__|\.pyc$/.test(f)), [], 'no sources, tests or build leftovers');
+  assert.deepEqual(files.filter((f) => /^(test|src|node_modules|apps\/frontend\/(src|node_modules))\/|\.tsx?$|\.map$|tsbuildinfo|__pycache__|\.pyc$/.test(f)),
+    [], 'no sources, tests or build leftovers');
+  assert.ok(files.some((f) => /^apps\/frontend\/build\/assets\/.+\.js$/.test(f)), "the page's script is in the package");
 });
 
 test('published under its own name: not private, starts with matterbridge-, not scoped', () => {

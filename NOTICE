@@ -5,5 +5,9 @@ This product is a modified version of matterbridge-wyze-robovac
 (https://github.com/RMCob/matterbridge-wyze-robovac),
 Copyright 2025, 2026 Rob Coben, licensed under the Apache License, Version 2.0.
 
+The status page (apps/frontend) is based on the frontend of Luligu/matterbridge-plugin-template
+(https://github.com/Luligu/matterbridge-plugin-template), Copyright Luca Liguori, licensed under
+the Apache License, Version 2.0.
+
 Changes from the original (from version 1.0.1-secure.1 on) are listed in CHANGELOG.md
 and in the history of https://github.com/zmanuel1234/matterbridge-wyze-robovac-plus.

@@ -24,12 +24,14 @@ import { type MatterbridgeEndpoint, MatterbridgeDynamicPlatform, type PlatformCo
 import { RoboticVacuumCleaner } from 'matterbridge/devices';
 import { type AnsiLogger, debugStringify } from 'matterbridge/logger';
 import { RvcRunMode, PowerSource, ServiceArea, RvcOperationalState, RvcCleanMode } from 'matterbridge/matter/clusters';
+
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { setTimeout } from 'timers/promises';
 import { PyWorker, type PyResult } from './pyWorker.js';
+import type { VacuumReady, VacuumStatus } from './vacuumStatus.js';
 
 
 // What a floor/room run mode cleans. unavailable: listed only so a mode Matter saved stays
@@ -100,6 +102,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private lastRoomRefresh = 0;
   private roomsLoaded = false;   // the room list was read from Wyze at least once
   private statusFailures = 0;    // status checks in a row that failed
+  private lastChecked : number | undefined;   // when Wyze last answered a status check (ms), for the status page
   private starting = false;      // a start or resume is being sent to the vacuum
   private idleOnDock = false;   // last status check: docked, idle and no fault
   private isDocked = true;
@@ -577,13 +580,100 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       this.log.info( 'Device not added. serialNumber or deviceName not set.' );
       return;
     }
-    this.setSelectDevice(device.serialNumber, device.deviceName, undefined, 'hub');
+    // The device's config button in Matterbridge's Devices list opens the plugin's status page.
+    device.configUrl = this.statusPageUrl();
+    this.setSelectDevice(device.serialNumber, device.deviceName, device.configUrl, 'hub');
     if (this.validateDevice(device.deviceName)) {
       await this.registerDevice(device);
       return device;
     } else {
       return undefined;
     }
+  }
+
+  // ========================= Status page ==============================================
+  //
+  // The plugin's page in Matterbridge (apps/frontend) is read-only: it asks for GET api/vacuum
+  // and shows the answer. Nothing else is served, and no setting, login detail or token is ever
+  // part of the answer. The state is read from the Matter device, so the page shows what Home does.
+
+  // The page's address, relative to Matterbridge's UI ("./plugins/<name>/"); Matterbridge opens
+  // it in its own dialog from the device's config button.
+  statusPageUrl() : string {
+    return `./plugins/${this.name}/?device=vacuum`;
+  }
+
+  // Same signature as Matterbridge's; the query and body are ignored (nothing is ever changed).
+  override async onFetch(method : string, path? : string, _query? : Record<string, unknown>, _body? : unknown) : Promise<unknown> {
+    if( method === 'GET' && path === 'vacuum' ) {
+      return this.statusForPage();
+    }
+    return undefined;   // nothing else: the page never changes anything
+  }
+
+  statusForPage() : VacuumStatus {
+    const C = RoboVacMatterbridgeDynamicPlatform;
+    const base = { version: this.buildInfo(), checkedAt: this.lastChecked ?? null };
+    const dev = this.roboticVacuum;
+    if( dev === undefined ) {
+      return { ...base, ready: false };
+    }
+    const get = (cluster : string, attribute : string) : unknown => {
+      try {
+        return dev.getAttribute(cluster, attribute);
+      } catch {
+        return undefined;
+      }
+    };
+    const num = (v : unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    const OS = RvcOperationalState.OperationalState;
+    const opState = num(get('RvcOperationalState', 'operationalState'));
+    const error = get('RvcOperationalState', 'operationalError') as { errorStateDetails?: unknown } | undefined;
+    let state : VacuumReady['state'] = 'unknown';
+    if( this.offline ) {
+      state = 'offline';
+    } else if( this.statusFailures >= C.STATUS_FAILURES_SHOWN ) {
+      state = 'unreachable';
+    } else if( this.lastChecked !== undefined ) {
+      state = ({ [OS.Stopped]: 'stopped', [OS.Running]: 'cleaning', [OS.Paused]: 'paused', [OS.Error]: 'error',
+        [OS.SeekingCharger]: 'returning', [OS.Charging]: 'charging', [OS.Docked]: 'docked' } as Record<number, VacuumReady['state']>)[
+        opState ?? -1] ?? 'unknown';
+    }
+    const details = typeof error?.errorStateDetails === 'string' && error.errorStateDetails !== '' ? error.errorStateDetails : null;
+    const label = (list : unknown, mode : number | undefined) =>
+      (Array.isArray(list) ? (list as { mode?: unknown, label?: unknown }[]) : []).find((m) => m.mode === mode)?.label;
+    const runMode = num(get('RvcRunMode', 'currentMode'));
+    const cleanMode = num(get('RvcCleanMode', 'currentMode'));
+    const maps = (get('ServiceArea', 'supportedMaps') as { mapId: number, name: string }[] | undefined) ?? [];
+    const areas = (get('ServiceArea', 'supportedAreas') as typeof this.supportedAreas | undefined) ?? [];
+    const selected = (get('ServiceArea', 'selectedAreas') as number[] | undefined) ?? [];
+    const current = num(get('ServiceArea', 'currentArea'));
+    const battery = this.lastChecked === undefined ? null : this.batteryLevel;
+    return {
+      ...base,
+      ready: true,
+      state,
+      problem: state === 'offline' ? 'The vacuum is offline: battery empty, switched off or out of Wi-Fi range.'
+        : state === 'unreachable' ? `Wyze has not answered the last ${this.statusFailures} status checks.`
+        : state === 'error' ? details ?? 'The vacuum reports a problem.' : null,
+      // Like Home: Wyze's fault only while it is the problem shown (a fault left over from before the
+      // vacuum docked, went offline or stopped answering is not current).
+      fault: state === 'error' && this.fault !== 'None' && this.fault !== '' ? this.fault : null,
+      battery,
+      charging: battery === null ? null : !this.isDocked ? 'not charging' : battery >= 100 ? 'full' : 'charging',
+      runMode: typeof label(get('RvcRunMode', 'supportedModes'), runMode) === 'string'
+        ? String(label(get('RvcRunMode', 'supportedModes'), runMode)) : null,
+      suction: typeof label(get('RvcCleanMode', 'supportedModes'), cleanMode) === 'string'
+        ? String(label(get('RvcCleanMode', 'supportedModes'), cleanMode)) : null,
+      floors: maps.map((m) => ({
+        name: m.name,
+        rooms: areas.filter((a) => a.mapId === m.mapId).map((a) => ({
+          name: a.areaInfo.locationInfo.locationName,
+          selected: selected.includes(a.areaId),
+          current: current === a.areaId,
+        })),
+      })),
+    };
   }
 
   // ========================= Wyze API interface ==============================================
@@ -697,6 +787,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       this.lastAppliedState = '';   // write the real state again below
     }
     this.statusFailures = 0;
+    this.lastChecked = Date.now();
     // "mode:battery:is_charging:fault:suction:online:online_since:work_status",
     // e.g. "VacuumMode.IDLE:87:True:None:quiet:True:1762149273:DOCKED"
     const fields = r.stdout.trim().split(':');
