@@ -1,6 +1,6 @@
 {
   "name": "matterbridge-wyze-robovac-plus",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Wyze RoboVac Plus",
   "author": "Manuel Zamfir (based on matterbridge-wyze-robovac by Rob Coben)",
   "license": "Apache-2.0",
@@ -37,17 +37,15 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "node -e \"for (const p of ['dist','tsconfig.tsbuildinfo']) require('fs').rmSync(p, { recursive: true, force: true })\" && tsc",
-    "check": "tsc --noEmit",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "check": "tsc -p .",
     "lint": "oxlint",
-    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
-    "prepack": "npm run check:deps && npm run lint && npm run build",
+    "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts test/*.test.mjs",
+    "dev:matterbridge": "npm install --no-save --no-fund --no-audit --ignore-scripts matterbridge@^3.11.0",
     "prepublishOnly": "npm run verify",
-    "verify": "npm run dev:matterbridge && npm run check:deps && npm run check && npm run lint && npm test",
-    "test:matrix": "npm run dev:matterbridge && npm test",
-    "release:check": "npm run verify && node tools/build-info.mjs",
-    "dev:matterbridge": "npm install --no-save --ignore-scripts matterbridge@^3.11.1",
-    "check:deps": "node -e \"const p=require('./package.json');const bad=['dependencies','devDependencies','peerDependencies','optionalDependencies'].flatMap((t)=>Object.keys(p[t]||{})).filter((n)=>/^(matterbridge|@matterbridge|@matter|@project-chip)/.test(n));if(bad.length){console.error('Matterbridge refuses plugins that list: '+bad.join(', ')+'. Use npm run dev:matterbridge instead.');process.exit(1)}\"",
+    "verify": "npm run dev:matterbridge && npm run check && npm run lint && npm run build && npm test && node .github/scripts/check-matterbridge.mjs",
+    "test:matrix": "npm run dev:matterbridge && npm run build && npm test",
+    "release:check": "npm run verify && node .github/scripts/check-matterbridge.mjs --release && node tools/build-info.mjs",
     "test:sdk": "python3 test/sdk_contract.py"
   },
   "keywords": [
@@ -73,8 +71,10 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "ajv": "8.20.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
+    "tsx": "^4.23.15",
     "typescript": "7.0.2"
   }
 }

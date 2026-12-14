@@ -15,14 +15,23 @@ dist/
 *.pfx
 
 # ---- This repository ----
-.vscode/
+# Build and test leftovers, and a Matterbridge started from this folder.
+.cache/
 coverage/
-jest/
 temp/
+tmp/
+*.tsbuildinfo
+# The shared editor settings are kept; anything else there (launch.json, tasks.json) can hold secrets.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+# A Wyze token cache or login-pause file copied here by mistake.
+tokens.json*
+*.loginfail
 *.backup
 *.heapsnapshot
 *.heapprofile
-*.tsbuildinfo
+# The Python helpers' caches, and the release build's information file (made by tools/build-info.mjs).
 __pycache__/
 *.pyc
 build-info.json
