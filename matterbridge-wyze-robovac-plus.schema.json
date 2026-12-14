@@ -4,18 +4,21 @@
   "type": "object",
   "properties": {
     "name": {
+      "title": "Plugin Name",
       "description": "Plugin name",
       "type": "string",
       "readOnly": true,
       "ui:widget": "hidden"
     },
     "type": {
+      "title": "Plugin Type",
       "description": "Plugin type",
       "type": "string",
       "readOnly": true,
       "ui:widget": "hidden"
     },
     "whiteList": {
+      "title": "White List",
       "description": "Normally leave empty. If not empty, only the devices named here are exposed (this plugin has one device, 'Robot Vacuum').",
       "type": "array",
       "items": {
@@ -25,6 +28,7 @@
       "selectFrom": "name"
     },
     "blackList": {
+      "title": "Black List",
       "description": "Normally leave empty. Devices named here are not exposed.",
       "type": "array",
       "items": {
@@ -34,6 +38,7 @@
       "selectFrom": "name"
     },
     "enableServerRvc": {
+      "title": "Server mode",
       "description": "Enable the Robot Vacuum Cleaner in server mode (Apple Home will crash unless you use this mode!)",
       "type": "boolean",
       "default": true

@@ -15,14 +15,16 @@ dist/
 *.pfx
 
 # ---- This repository ----
-.vscode/
+# Build and test leftovers, and a Matterbridge started from this folder.
+.cache/
 coverage/
-jest/
 temp/
+tmp/
+*.tsbuildinfo
 *.backup
 *.heapsnapshot
 *.heapprofile
-*.tsbuildinfo
+# The Python helpers' caches, and the release build's information file (made by tools/build-info.mjs).
 __pycache__/
 *.pyc
 build-info.json

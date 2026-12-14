@@ -151,16 +151,18 @@ Test versions are numbered like `1.2.0-dev-1` and published to npm under the `de
 
 ## Development
 
+The repository is built on [zmanuel1234/matterbridge-plugin-template](https://github.com/zmanuel1234/matterbridge-plugin-template) (itself on Luligu's matterbridge-plugin-template) and shares its git history, so the template's changes can be merged in.
+
 ```bash
 npm install
-npm run dev:matterbridge   # Matterbridge for type checking; not saved in package.json, because Matterbridge refuses plugins that list it
+npm run dev:matterbridge   # Matterbridge for type checking and tests; not saved in package.json, because Matterbridge refuses plugins that list it
 npm run check              # type checking
-npm test                   # builds, then runs the tests against a fake Wyze account (Python 3 needed, no Wyze login)
-npm run verify             # everything CI checks
-npm pack                   # checks dependencies, lints, builds and writes the .tgz
+npm run build              # builds dist/ (the tests load the build)
+npm test                   # runs the tests against a fake Wyze account (Python 3 needed, no Wyze login)
+npm run verify             # everything CI checks, including .github/scripts/check-matterbridge.mjs (what Matterbridge requires of a plugin)
 ```
 
-The tests in `test/` run a real Matter server with the vacuum device, drive it through the plugin's command handlers against a fake wyze-sdk (`test/mock`), exercise the long-running Python helper (timeouts, crashes, token refresh, failed logins, running on a saved login alone, credentials kept out of the process environment), check the credential file settings and the warnings about secrets other users can read, and have Matterbridge's own plugin manager add the packed plugin. `npm run test:sdk`, run with the real wyze-sdk installed, checks that every wyze-sdk name the plugin relies on still exists. GitHub runs all of this on every push and once a week (`.github/workflows/test.yml`), the weekly run with the newest Matterbridge 3.x and wyze-sdk.
+The tests in `test/` run a real Matter server with the vacuum device, drive it through the plugin's command handlers against a fake wyze-sdk (`test/mock`), exercise the long-running Python helper (timeouts, crashes, token refresh, failed logins, running on a saved login alone, credentials kept out of the process environment), check the credential file settings and the warnings about secrets other users can read, and have Matterbridge's own plugin manager add the packed plugin; `test/package.test.ts`, from the template, loads the build the way the plugin manager does. `npm run test:sdk`, run with the real wyze-sdk installed, checks that every wyze-sdk name the plugin relies on still exists. GitHub runs all of this on every push and once a week (`.github/workflows/python.yml`), the weekly run with the newest Matterbridge 3.x and wyze-sdk.
 
 ## License
 
