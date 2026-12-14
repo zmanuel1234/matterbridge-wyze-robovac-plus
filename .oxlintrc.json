@@ -10,7 +10,7 @@
 // ESLint's no-dupe-args and no-octal, which oxlint lacks, come from .github/oxlint/sloppy-mode-rules.mjs.
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["node_modules/**", "dist/**"], // this repository: node_modules/** and its own build output
+  "ignorePatterns": ["node_modules/**", "dist/**", "apps/frontend/build/**"], // this repository: node_modules/** and its own build output (the plugin's and its page's)
   "jsPlugins": ["./.github/oxlint/sloppy-mode-rules.mjs"],
   "env": { "builtin": true, "node": true },
   "options": { "typeAware": true, "reportUnusedDisableDirectives": "error", "maxWarnings": 0 },
@@ -86,7 +86,7 @@
   "overrides": [
     // typescript-eslint's recommended rules and the shared checks, on this repository's TypeScript files.
     {
-      "files": ["**/*.ts"], // this repository
+      "files": ["**/*.ts", "**/*.tsx"], // this repository: the plugin and its status page (React)
       "rules": {
         "eslint/constructor-super": "off",
         "eslint/getter-return": "off",

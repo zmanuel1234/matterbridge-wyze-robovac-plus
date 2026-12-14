@@ -118,6 +118,75 @@ test('a Wyze fault shows as a Home error, but not once docked', async () => {
   await poll({ fault: null });
 });
 
+test('status page: GET api/vacuum shows what Home shows; nothing else is served', async () => {
+  const page = () => p.onFetch('GET', 'vacuum');
+  // Exactly these fields: no setting, login detail or token can be part of the answer.
+  const KEYS = ['battery', 'charging', 'checkedAt', 'fault', 'floors', 'problem', 'ready', 'runMode', 'state', 'suction', 'version'];
+
+  await poll({ mode: 'SWEEPING', battery: 80, charging: false, suction: 'quiet', fault: null });
+  let s = await page();
+  assert.deepEqual(Object.keys(s).sort(), KEYS);
+  assert.deepEqual([s.ready, s.state, s.battery, s.charging, s.suction, s.problem, s.fault], [true, 'cleaning', 80, 'not charging', 'Quiet', null, null]);
+  assert.equal(s.runMode, dev.state.rvcRunMode.supportedModes.find((m) => m.mode === runMode()).label);
+  assert.ok(Date.now() - s.checkedAt < 5000, 'checked just now');
+  assert.match(s.version, /^\d+\.\d+\.\d+/);
+  assert.deepEqual(s.floors.map((f) => [f.name, f.rooms.map((r) => r.name)]),
+    [['Main Floor', ['Kitchen', 'Living Room', 'Den: East']], ['Up: stairs', ['Bed', 'Kitchen']]]);
+  const json = JSON.stringify(s);
+  for (const secret of [W.tokenFile, 'password', 'api_key', 'key_id', 'totp', 'token']) {
+    assert.ok(!json.includes(secret), `no ${secret} in the answer`);
+  }
+
+  await dev.setAttribute('ServiceArea', 'selectedAreas', [3, 6], log);
+  s = await page();
+  assert.deepEqual(s.floors.flatMap((f) => f.rooms.filter((r) => r.selected).map((r) => r.name)), ['Living Room', 'Bed']);
+  await dev.setAttribute('ServiceArea', 'selectedAreas', [], log);
+
+  await poll({ mode: 'IDLE', battery: 55, charging: true });
+  assert.deepEqual([(await page()).state, (await page()).charging], ['charging', 'charging']);
+  await poll({ mode: 'IDLE', battery: 100, charging: true });
+  assert.deepEqual([(await page()).state, (await page()).charging], ['docked', 'full']);
+
+  await poll({ mode: 'SWEEPING', charging: false, fault: 'COLLISION_EXCEPTION' });
+  s = await page();
+  assert.deepEqual([s.state, s.fault], ['error', 'COLLISION_EXCEPTION']);
+  assert.equal(s.problem, dev.state.rvcOperationalState.operationalError.errorStateDetails);
+  assert.ok(s.problem.length > 0);
+
+  await poll({ mode: 'PAUSE', battery: 12, charging: false, online: false, online_since: 1762149619 });   // the fault is still reported
+  s = await page();
+  assert.deepEqual([s.state, s.fault], ['offline', null], 'a fault from before going offline is not shown');
+  assert.match(s.problem, /offline/);
+  await poll({ mode: 'IDLE', battery: 60, charging: true, online: true });   // docked, Wyze still reports the fault
+  s = await page();
+  assert.deepEqual([s.state, s.fault, s.problem], ['charging', null, null], 'nor one Home ignores on the dock');
+  await poll({ fault: null });
+  await poll({ mode: 'IDLE', battery: 90, charging: true, online: true });
+  assert.equal((await page()).state, 'charging');
+
+  // A battery level no status check has given (the first one found the vacuum offline): none, not 0%.
+  p.batteryKnown = false;
+  assert.deepEqual([(await page()).battery, (await page()).charging], [null, null]);
+  p.batteryKnown = true;
+  // A fault that is no fault ('0', 'VacuumFaultCode.None') is never shown, even in an error state.
+  for (const none of ['0', 'VacuumFaultCode.None']) {
+    const keep = p.fault;
+    p.fault = none;
+    await dev.setAttribute('RvcOperationalState', 'operationalState', S.Error, log);
+    assert.equal((await page()).fault, null, none);
+    p.fault = keep;
+  }
+  await poll({ mode: 'IDLE', battery: 90, charging: true, online: true });
+
+  // Read-only: any other method or path gets nothing.
+  for (const [method, path] of [['POST', 'vacuum'], ['PUT', 'vacuum'], ['DELETE', 'vacuum'], ['GET', 'devices'], ['GET', undefined]]) {
+    assert.equal(await p.onFetch(method, path, {}, { mode: 'SWEEPING' }), undefined, `${method} ${path}`);
+  }
+
+  // The device's config button in Matterbridge's Devices list opens the page.
+  assert.equal(dev.configUrl, './plugins/matterbridge-wyze-robovac-plus/?device=vacuum');
+});
+
 test('start cleaning one room, including a name with ":"', async () => {
   await poll({ mode: 'IDLE', battery: 90, charging: true });
   W.clearEvents();
@@ -556,9 +625,13 @@ test('Wyze not answering status checks: Home shows an error after 3 in a row, th
   await poll();
   assert.equal(op(), S.Error);
   assert.equal(dev.state.rvcOperationalState.operationalError.errorStateDetails, 'Wyze cloud not reachable');
+  const page = await p.onFetch('GET', 'vacuum');   // the status page says so too, and when Wyze last answered
+  assert.deepEqual([page.state, page.problem], ['unreachable', 'Wyze has not answered the last 3 status checks.']);
+  assert.ok(Date.now() - page.checkedAt > 0);
   W.set({ info_error: false });
   await poll();
   assert.deepEqual([op(), runMode()], [S.Charging, RUN.dock]);
+  assert.equal((await p.onFetch('GET', 'vacuum')).state, 'charging');
   assert.ok(lines.some((l) => l.includes('Wyze answers again')));
 });
 

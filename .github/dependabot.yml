@@ -5,7 +5,8 @@
 #
 # This repository: Matterbridge and wyze-sdk are not in package.json (Matterbridge refuses
 # plugins that list it), so they are not covered here: the weekly scheduled run in python.yml
-# tests the newest Matterbridge 3.x and wyze-sdk instead.
+# tests the newest Matterbridge 3.x and wyze-sdk instead. The status page's packages (apps/frontend,
+# an npm workspace sharing the root package-lock.json) are covered by the npm entry below.
 version: 2
 
 updates:

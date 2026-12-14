@@ -1,0 +1,56 @@
+/**
+ * What the plugin's status page gets from GET api/vacuum (see RoboVacMatterbridgeDynamicPlatform.statusForPage).
+ * Shared by the plugin and the page (apps/frontend), so both agree on it. Read-only state: no setting,
+ * login detail or token is ever part of it.
+ *
+ * @file vacuumStatus.ts
+ * @license Apache-2.0
+ */
+
+/** The state shown as the status badge. "unknown" until the first status check has answered. */
+export type VacuumState = 'cleaning' | 'paused' | 'returning' | 'docked' | 'charging' | 'stopped' | 'error'
+  | 'offline' | 'unreachable' | 'unknown';
+
+export interface VacuumRoom {
+  name: string;
+  /** Picked in Home for the next (or current) run. */
+  selected: boolean;
+  /** Being cleaned now. */
+  current: boolean;
+}
+
+export interface VacuumFloor {
+  name: string;
+  rooms: VacuumRoom[];
+}
+
+interface Common {
+  /** The plugin's version and release, as in its first log line. */
+  version: string;
+  /** When Wyze last answered a status check (ms since 1970), or null before the first one. */
+  checkedAt: number | null;
+}
+
+/** Before the vacuum device is active in Matterbridge (the plugin is still starting), or while it shuts down. */
+export interface VacuumNotReady extends Common {
+  ready: false;
+}
+
+export interface VacuumReady extends Common {
+  ready: true;
+  state: VacuumState;
+  /** What is wrong, in words, when state is error, offline or unreachable; otherwise null. */
+  problem: string | null;
+  /** Wyze's own fault name (e.g. COLLISION_EXCEPTION) while state is error, otherwise null. */
+  fault: string | null;
+  /** Battery percentage from the last status check that had one (the last known level while offline or unreachable), or null if none has yet. */
+  battery: number | null;
+  charging: 'charging' | 'full' | 'not charging' | null;
+  /** The run mode Home shows (Dock, Clean, or a room mode), or null if unknown. */
+  runMode: string | null;
+  /** Suction level: Standard, Quiet or Strong, or null if unknown. */
+  suction: string | null;
+  floors: VacuumFloor[];
+}
+
+export type VacuumStatus = VacuumNotReady | VacuumReady;

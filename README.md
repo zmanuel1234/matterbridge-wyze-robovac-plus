@@ -54,6 +54,19 @@ Then install the Python part (see Requirements) and fill in the settings.
 - Offers the rooms and floors from the Wyze app as areas to clean. Changes made in the Wyze app (renamed or new rooms) show up within about 6 hours, checked while the vacuum is docked. Rooms on one floor are cleaned per run; if rooms on several floors are selected, the first room's floor is cleaned and the log says which rooms were skipped. Selecting every room on a floor, or none, cleans the whole floor.
 - Offers the same rooms as run modes, for controllers that have no room list (Alexa shows them as options in a routine): **Dock**, **Clean** (the rooms selected in Home, or the whole floor), **Clean All** (the whole floor) and **Clean _room_** for each room, for example "Clean Kitchen". With more than one floor, "Clean All" and room names used on several floors get the floor in brackets. Each floor and room keeps its mode number (saved in `run-modes.json` next to the token cache), so routines keep working when rooms are added in the Wyze app. If the room list can't be read when the plugin starts, the saved room modes are still listed but only log a warning until the next restart. While a run lasts, the run mode that started it is shown as the vacuum's current mode. A different cleaning mode chosen while the vacuum is busy is not started; send it to the dock first. Choosing the mode already shown while paused resumes.
 - Reports the battery level and whether it is charging, and tells Home the battery is low at 20 % or less (critically low at 10 %) while the vacuum is away from its dock.
+- Has a read-only status page in the Matterbridge UI (see below).
+
+## Status page
+
+Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's row and in the vacuum's row of the device list. It opens the plugin's page in a dialog (double-click: in a new tab). The page shows what Home sees, from the plugin's memory (no extra Wyze calls):
+
+- the state: Cleaning, Paused, Returning to dock, Charging, Docked, Stopped, Problem, Offline or Wyze not answering, with what is wrong in words (and Wyze's own fault name);
+- the battery, the run mode, the suction level and when Wyze last answered a status check;
+- the rooms by floor, with a check mark on the ones chosen in Home for the next clean and the room being cleaned marked.
+
+Inside Matterbridge's dialog it follows Matterbridge's theme (dark unless changed there); in a tab of its own, the OS or browser setting. The button at the top right switches it to light, dark or back to automatic.
+
+It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It gets one thing from the plugin, `GET api/vacuum`, which never holds a setting, login detail or token; nothing else is answered. From Matterbridge 3.11.2 on, Matterbridge only answers it for someone signed in to its UI (on 3.11.0 and 3.11.1 anyone who can reach Matterbridge's port can read it). The globe icon on the vacuum's row and double-click for a new tab need Matterbridge 3.11.1 or later; on 3.11.0 the page opens from the plugin's row.
 
 ## Caveats
 
@@ -151,7 +164,7 @@ Test versions are numbered like `1.2.0-dev-1` and published to npm under the `de
 
 ## Development
 
-The repository is built on [zmanuel1234/matterbridge-plugin-template](https://github.com/zmanuel1234/matterbridge-plugin-template) (itself on Luligu's matterbridge-plugin-template) and shares its git history, so the template's changes can be merged in.
+The status page is a small React app in `apps/frontend` (an npm workspace: `npm install` at the root installs it too), built to `apps/frontend/build` by `npm run build`; `npm run dev --workspace apps/frontend` serves it on its own, with `api/` sent to a Matterbridge running on this computer. The repository is built on [zmanuel1234/matterbridge-plugin-template](https://github.com/zmanuel1234/matterbridge-plugin-template) (itself on Luligu's matterbridge-plugin-template) and shares its git history, so the template's changes can be merged in.
 
 ```bash
 npm install
