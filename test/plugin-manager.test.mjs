@@ -14,7 +14,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const npm = (args, env = {}) => execFileSync('npm', args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...env } });
 
 test('the package has the right files and nothing else', () => {
-  npm(['pack', '--ignore-scripts', '--pack-destination', tmp]);   // dist/ is built by `npm test` first
+  npm(['pack', '--ignore-scripts', '--pack-destination', tmp]);   // dist/ is built by `npm run build` (verify/test:matrix) first
   const tgz = fs.readdirSync(tmp).find((f) => f.endsWith('.tgz'));
   assert.ok(tgz, 'npm pack made a .tgz');
   const files = execFileSync('tar', ['tzf', path.join(tmp, tgz)], { encoding: 'utf8' }).trim().split('\n').map((f) => f.replace(/^package\//, '')).sort();

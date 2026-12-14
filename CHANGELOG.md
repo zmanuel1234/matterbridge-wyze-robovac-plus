@@ -2,7 +2,7 @@
 
 ## 1.5.0 - 2026-12-14
 
-Moved onto the Matterbridge plugin template. The plugin works as before: the built code is the same as 1.4.1's.
+Moved onto the Matterbridge plugin template. The plugin works as before: the built code is the same as 1.4.1's (apart from dropping source-map comments that pointed at files never shipped).
 
 - The repository now shares its history with zmanuel1234/matterbridge-plugin-template (and through it Luligu's template), so template changes can be merged in, and uses its setup: the TypeScript and build configuration, the shared check of what Matterbridge requires of a plugin, and its package tests (102 tests in all).
 - The settings form gives every setting a title: "Server mode", "White List" and "Black List" are now labelled (the hidden name and type too). No setting changed.

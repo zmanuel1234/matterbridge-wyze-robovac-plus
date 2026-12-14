@@ -21,6 +21,13 @@ coverage/
 temp/
 tmp/
 *.tsbuildinfo
+# The shared editor settings are kept; anything else there (launch.json, tasks.json) can hold secrets.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+# A Wyze token cache or login-pause file copied here by mistake.
+tokens.json*
+*.loginfail
 *.backup
 *.heapsnapshot
 *.heapprofile
