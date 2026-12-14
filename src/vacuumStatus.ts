@@ -31,7 +31,7 @@ interface Common {
   checkedAt: number | null;
 }
 
-/** Before the vacuum device exists (the plugin is still starting). */
+/** Before the vacuum device is active in Matterbridge (the plugin is still starting), or while it shuts down. */
 export interface VacuumNotReady extends Common {
   ready: false;
 }
@@ -43,7 +43,7 @@ export interface VacuumReady extends Common {
   problem: string | null;
   /** Wyze's own fault name (e.g. COLLISION_EXCEPTION) while state is error, otherwise null. */
   fault: string | null;
-  /** Battery percentage from the last status check that had one (the last known level while offline or unreachable), or null before the first. */
+  /** Battery percentage from the last status check that had one (the last known level while offline or unreachable), or null if none has yet. */
   battery: number | null;
   charging: 'charging' | 'full' | 'not charging' | null;
   /** The run mode Home shows (Dock, Clean, or a room mode), or null if unknown. */

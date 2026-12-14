@@ -23,6 +23,7 @@
 import { type MatterbridgeEndpoint, MatterbridgeDynamicPlatform, type PlatformConfig } from 'matterbridge';
 import { RoboticVacuumCleaner } from 'matterbridge/devices';
 import { type AnsiLogger, debugStringify } from 'matterbridge/logger';
+import { Lifecycle } from 'matterbridge/matter';
 import { RvcRunMode, PowerSource, ServiceArea, RvcOperationalState, RvcCleanMode } from 'matterbridge/matter/clusters';
 
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
@@ -104,6 +105,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private statusFailures = 0;    // status checks in a row that failed
   private lastChecked : number | undefined;   // when Wyze last answered a status check (ms), for the status page
   private versionText : string | undefined;   // buildInfo(), kept for the status page
+  private batteryKnown = false;   // a status check has given a usable battery level (batteryLevel is real)
   private starting = false;      // a start or resume is being sent to the vacuum
   private idleOnDock = false;   // last status check: docked, idle and no fault
   private isDocked = true;
@@ -618,7 +620,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     this.versionText ??= this.buildInfo();   // read from disk once, not on every refresh of the page
     const base = { version: this.versionText, checkedAt: this.lastChecked ?? null };
     const dev = this.roboticVacuum;
-    if( dev === undefined ) {
+    // Until Matterbridge has made the device active (and again while it shuts down), reading its
+    // attributes would only log errors: the page says the plugin is starting.
+    if( dev === undefined || dev.construction.status !== Lifecycle.Status.Active ) {
       return { ...base, ready: false };
     }
     const get = (cluster : string, attribute : string) : unknown => {
@@ -651,7 +655,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     const areas = (get('ServiceArea', 'supportedAreas') as typeof this.supportedAreas | undefined) ?? [];
     const selected = (get('ServiceArea', 'selectedAreas') as number[] | undefined) ?? [];
     const current = num(get('ServiceArea', 'currentArea'));
-    const battery = this.lastChecked === undefined ? null : this.batteryLevel;
+    const battery = this.batteryKnown ? this.batteryLevel : null;   // not 0% from a first check that found it offline
     return {
       ...base,
       ready: true,
@@ -661,7 +665,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
         : state === 'error' ? details ?? 'The vacuum reports a problem.' : null,
       // Like Home: Wyze's fault only while it is the problem shown (a fault left over from before the
       // vacuum docked, went offline or stopped answering is not current).
-      fault: state === 'error' && this.fault !== 'None' && this.fault !== '' ? this.fault : null,
+      fault: state === 'error' && this.matterErrorFor(this.fault) !== undefined ? this.fault : null,
       battery,
       charging: battery === null ? null : !this.isDocked ? 'not charging' : battery >= 100 ? 'full' : 'charging',
       runMode: typeof label(get('RvcRunMode', 'supportedModes'), runMode) === 'string'
@@ -814,6 +818,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     const suction = (fields[4] ?? '').toLowerCase();
     if( batteryKnown ) {
       this.batteryLevel = battery;
+      this.batteryKnown = true;
     } else {
       this.log.info(`Wyze reported no usable battery level ('${fields[1] ?? ''}'); keeping ${this.batteryLevel}%`);
     }

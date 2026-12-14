@@ -180,6 +180,8 @@ export default function App() {
   const theme = useMemo(() => createAppTheme(mode), [mode]);
   const [status, setStatus] = useState<VacuumStatus | null>(null);
   const [unreachable, setUnreachable] = useState(false);
+  // Matterbridge (3.11.2 and later) answers 401 to a page opened in a tab of its own while nobody is signed in to its UI.
+  const [signedOut, setSignedOut] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   // Ask the plugin now and every REFRESH_MS while the page is visible; stop when it is hidden or closed.
@@ -191,6 +193,13 @@ export default function App() {
       controller = new AbortController();
       try {
         const response = await fetch(`${import.meta.env.BASE_URL}api/vacuum`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+        if (response.status === 401) {
+          // Asking again won't help (and Matterbridge logs every refused request): stop until reloaded.
+          setSignedOut(true);
+          stopped = true;
+          stop();
+          return;
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         setStatus((await response.json()) as VacuumStatus);
         setUnreachable(false);
@@ -198,15 +207,23 @@ export default function App() {
         if (!(err instanceof DOMException && err.name === 'AbortError')) setUnreachable(true);
       }
     };
-    const start = () => {
+    let tick: number | undefined;
+    let stopped = false;   // after a 401: not started again by the page becoming visible
+    function start() {
+      if (stopped) return;
       void load();
       timer ??= window.setInterval(() => void load(), REFRESH_MS);
-    };
-    const stop = () => {
+      // "Last update from Wyze … ago" moves on between refreshes (only while the page is visible).
+      setNow(Date.now());
+      tick ??= window.setInterval(() => setNow(Date.now()), 1000);
+    }
+    function stop() {
       window.clearInterval(timer);
+      window.clearInterval(tick);
       timer = undefined;
+      tick = undefined;
       controller?.abort();
-    };
+    }
     const onVisibility = () => (document.hidden ? stop() : start());
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVisibility);
@@ -214,12 +231,6 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       stop();
     };
-  }, []);
-
-  // "Last update from Wyze … ago" moves on between refreshes.
-  useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(tick);
   }, []);
 
   // Follow the OS or browser colour scheme (used only when the preference is 'auto').
@@ -243,12 +254,17 @@ export default function App() {
       <CssBaseline />
       <Container maxWidth="md" sx={{ pb: 4 }}>
         <Header preference={preference} onToggleTheme={toggleTheme} />
-        {unreachable && (
+        {signedOut && (
+          <Alert severity="info" sx={{ mb: 2, maxWidth: 640 }}>
+            Sign in to Matterbridge first (open its main page), then reload this page.
+          </Alert>
+        )}
+        {unreachable && !signedOut && (
           <Alert severity="warning" sx={{ mb: 2, maxWidth: 640 }}>
             Can't reach the plugin right now (Matterbridge may be restarting). This page keeps trying.{status !== null ? ' Showing the last state received.' : ''}
           </Alert>
         )}
-        {status === null && !unreachable && <Typography color="text.secondary">Loading…</Typography>}
+        {status === null && !unreachable && !signedOut && <Typography color="text.secondary">Loading…</Typography>}
         {status !== null && !status.ready && <Typography color="text.secondary">The plugin is starting; the vacuum appears here once it is set up. If this doesn't change within a minute, check the Matterbridge log.</Typography>}
         {status !== null && status.ready && <VacuumCard status={status} now={now} />}
         {status !== null && (

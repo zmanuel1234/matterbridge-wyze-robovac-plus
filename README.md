@@ -66,7 +66,7 @@ Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's
 
 Inside Matterbridge's dialog it follows Matterbridge's theme (dark unless changed there); in a tab of its own, the OS or browser setting. The button at the top right switches it to light, dark or back to automatic.
 
-It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It gets one thing from the plugin, `GET api/vacuum` (served by Matterbridge behind its own login), which never holds a setting, login detail or token; nothing else is answered. It needs Matterbridge 3.11 or later, like the plugin.
+It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It gets one thing from the plugin, `GET api/vacuum`, which never holds a setting, login detail or token; nothing else is answered. From Matterbridge 3.11.2 on, Matterbridge only answers it for someone signed in to its UI (on 3.11.0 and 3.11.1 anyone who can reach Matterbridge's port can read it). The globe icon on the vacuum's row and double-click for a new tab need Matterbridge 3.11.1 or later; on 3.11.0 the page opens from the plugin's row.
 
 ## Caveats
 

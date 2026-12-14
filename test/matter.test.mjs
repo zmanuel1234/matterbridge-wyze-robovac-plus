@@ -164,6 +164,20 @@ test('status page: GET api/vacuum shows what Home shows; nothing else is served'
   await poll({ mode: 'IDLE', battery: 90, charging: true, online: true });
   assert.equal((await page()).state, 'charging');
 
+  // A battery level no status check has given (the first one found the vacuum offline): none, not 0%.
+  p.batteryKnown = false;
+  assert.deepEqual([(await page()).battery, (await page()).charging], [null, null]);
+  p.batteryKnown = true;
+  // A fault that is no fault ('0', 'VacuumFaultCode.None') is never shown, even in an error state.
+  for (const none of ['0', 'VacuumFaultCode.None']) {
+    const keep = p.fault;
+    p.fault = none;
+    await dev.setAttribute('RvcOperationalState', 'operationalState', S.Error, log);
+    assert.equal((await page()).fault, null, none);
+    p.fault = keep;
+  }
+  await poll({ mode: 'IDLE', battery: 90, charging: true, online: true });
+
   // Read-only: any other method or path gets nothing.
   for (const [method, path] of [['POST', 'vacuum'], ['PUT', 'vacuum'], ['DELETE', 'vacuum'], ['GET', 'devices'], ['GET', undefined]]) {
     assert.equal(await p.onFetch(method, path, {}, { mode: 'SWEEPING' }), undefined, `${method} ${path}`);
