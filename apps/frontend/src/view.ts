@@ -26,7 +26,7 @@ export function batteryText(status: Pick<VacuumReady, 'battery' | 'charging' | '
 }
 
 /**
- * How long ago Wyze last answered: "just now", "40 s ago", "3 min ago", "2 h ago", or "never".
+ * How long ago Wyze last answered: "just now", "40 s ago", "3 min ago", "2 h ago", "3 d ago", or "never".
  *
  * @param {number | null} checkedAt - When (ms since 1970), or null if never.
  * @param {number} now - The current time (ms since 1970).
@@ -38,7 +38,8 @@ export function agoText(checkedAt: number | null, now: number): string {
   if (s < 5) return 'just now';
   if (s < 60) return `${s} s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
 }
 
 /**

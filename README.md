@@ -62,7 +62,9 @@ Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's
 
 - the state: Cleaning, Paused, Returning to dock, Charging, Docked, Stopped, Problem, Offline or Wyze not answering, with what is wrong in words (and Wyze's own fault name);
 - the battery, the run mode, the suction level and when Wyze last answered a status check;
-- the rooms by floor, with the ones picked in Home for the next run filled in and the room being cleaned marked.
+- the rooms by floor, with a check mark on the ones chosen in Home for the next clean and the room being cleaned marked.
+
+Inside Matterbridge's dialog it follows Matterbridge's theme (dark unless changed there); in a tab of its own, the OS or browser setting. The button at the top right switches it to light, dark or back to automatic.
 
 It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It gets one thing from the plugin, `GET api/vacuum` (served by Matterbridge behind its own login), which never holds a setting, login detail or token; nothing else is answered. It needs Matterbridge 3.11 or later, like the plugin.
 

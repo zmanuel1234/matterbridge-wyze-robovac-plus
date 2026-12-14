@@ -4,6 +4,7 @@
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
+import CheckIcon from '@mui/icons-material/Check';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
 import { Alert, Box, Card, CardContent, Chip, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
@@ -11,10 +12,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { VacuumReady, VacuumStatus } from '../../../src/vacuumStatus.js';
 import icon from './assets/icon.svg';
-import { createAppTheme, DARK_QUERY, type ThemeMode, type ThemePreference } from './theme.ts';
+import { createAppTheme, DARK_QUERY, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
 import { agoText, BADGES, batteryText, faultText } from './view.ts';
 
-const THEME_MODE_KEY = 'themeMode';
+// The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
+const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
+/** Text only screen readers read (MUI's visuallyHidden). */
+const SR_ONLY = {
+  border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px',
+} as const;
 /** How often the page asks the plugin for the state while it is visible. The plugin answers from memory: no Wyze call. */
 const REFRESH_MS = 5000;
 
@@ -44,7 +50,7 @@ function Header({ preference, onToggleTheme }: { preference: ThemePreference; on
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
         <img src={icon} alt="" width={48} height={48} />
-        <Typography variant="h5" component="h1" noWrap>
+        <Typography variant="h5" component="h1" sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
           Wyze RoboVac Plus
         </Typography>
       </Box>
@@ -60,10 +66,12 @@ function Header({ preference, onToggleTheme }: { preference: ThemePreference; on
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2" color="text.secondary" component="dt">
         {label}
       </Typography>
-      <Typography variant="body2">{children}</Typography>
+      <Typography variant="body2" component="dd" sx={{ m: 0 }}>
+        {children}
+      </Typography>
     </>
   );
 }
@@ -73,14 +81,19 @@ function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
   const multiFloor = status.floors.length > 1;
   const anySelected = status.floors.some((f) => f.rooms.some((r) => r.selected));
   return (
-    <Card sx={{ maxWidth: 640 }}>
+    <Card variant={embedded ? 'outlined' : 'elevation'} sx={{ maxWidth: 640 }}>
       <CardContent>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
           <CleaningServicesIcon color="action" />
           <Typography variant="h6" component="h2" sx={{ flexGrow: 1 }}>
             Robot Vacuum
           </Typography>
-          <Chip label={badge.label} color={badge.color} />
+          <Box role="status">
+            <Box component="span" sx={SR_ONLY}>
+              Status:{' '}
+            </Box>
+            <Chip label={badge.label} color={badge.color} />
+          </Box>
         </Box>
 
         {(status.problem !== null || status.fault !== null) && (
@@ -88,17 +101,17 @@ function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
             {status.problem}
             {status.fault !== null && (
               <Typography variant="body2" component="span" sx={{ display: 'block' }}>
-                Wyze reports: {faultText(status.fault)}
+                Wyze fault: {faultText(status.fault)}
               </Typography>
             )}
           </Alert>
         )}
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 0.75, mb: 2 }}>
+        <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 0.75, mt: 0, mb: 2 }}>
           <Row label="Battery">{batteryText(status)}</Row>
           <Row label="Run mode">{status.runMode ?? '—'}</Row>
           <Row label="Suction">{status.suction ?? '—'}</Row>
-          <Row label="Last checked">{agoText(status.checkedAt, now)}</Row>
+          <Row label="Last update from Wyze">{agoText(status.checkedAt, now)}</Row>
         </Box>
 
         <Typography variant="subtitle2" component="h3" gutterBottom>
@@ -114,26 +127,44 @@ function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
           .map((floor) => (
             <Box key={floor.name} sx={{ mb: 1 }}>
               {multiFloor && (
-                <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
+                <Typography variant="caption" color="text.secondary" component="h4" sx={{ mb: 0.5, mt: 0 }}>
                   {floor.name}
                 </Typography>
               )}
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {floor.rooms.map((room) => (
-                  <Chip
-                    key={room.name}
-                    size="small"
-                    label={room.current ? `${room.name} · cleaning now` : room.name}
-                    color={room.current || room.selected ? 'primary' : 'default'}
-                    variant={room.selected ? 'filled' : 'outlined'}
-                  />
-                ))}
+              <Box component="ul" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, listStyle: 'none', p: 0, m: 0 }}>
+                {floor.rooms.map((room) => {
+                  // "cleaning now" only while it is (not frozen in while offline or stuck)
+                  const cleaningNow = room.current && status.state === 'cleaning';
+                  return (
+                    <li key={room.name}>
+                      <Chip
+                        size="small"
+                        icon={room.selected ? <CheckIcon aria-hidden /> : undefined}
+                        label={
+                          <>
+                            {room.name}
+                            {cleaningNow && ' · cleaning now'}
+                            {room.selected && (
+                              <Box component="span" sx={SR_ONLY}>
+                                , chosen for the next clean
+                              </Box>
+                            )}
+                          </>
+                        }
+                        color={cleaningNow || room.selected ? 'primary' : 'default'}
+                        variant={room.selected ? 'filled' : 'outlined'}
+                        // Long room names wrap instead of being cut off.
+                        sx={{ height: 'auto', minHeight: 24, maxWidth: '100%', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }}
+                      />
+                    </li>
+                  );
+                })}
               </Box>
             </Box>
           ))}
         {anySelected && (
           <Typography variant="caption" color="text.secondary">
-            Filled: picked in Home for the next run.
+            ✓ Chosen in the Home app for the next clean.
           </Typography>
         )}
       </CardContent>
@@ -144,7 +175,8 @@ function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
 export default function App() {
   const [preference, setPreference] = useState<ThemePreference>(getStoredPreference);
   const [systemDark, setSystemDark] = useState<boolean>(() => window.matchMedia(DARK_QUERY).matches);
-  const mode: ThemeMode = preference === 'auto' ? (systemDark ? 'dark' : 'light') : preference;
+  // 'auto': inside Matterbridge's dialog, Matterbridge's own theme (dark unless changed there), else the OS or browser.
+  const mode: ThemeMode = preference === 'auto' ? ((embedded ? matterbridgeMode() : undefined) ?? (systemDark ? 'dark' : 'light')) : preference;
   const theme = useMemo(() => createAppTheme(mode), [mode]);
   const [status, setStatus] = useState<VacuumStatus | null>(null);
   const [unreachable, setUnreachable] = useState(false);
@@ -184,7 +216,7 @@ export default function App() {
     };
   }, []);
 
-  // "Last checked … ago" moves on between refreshes.
+  // "Last update from Wyze … ago" moves on between refreshes.
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(tick);
@@ -213,11 +245,11 @@ export default function App() {
         <Header preference={preference} onToggleTheme={toggleTheme} />
         {unreachable && (
           <Alert severity="warning" sx={{ mb: 2, maxWidth: 640 }}>
-            Can't reach the plugin right now (Matterbridge may be restarting).{status !== null ? ' Showing the last state received.' : ''}
+            Can't reach the plugin right now (Matterbridge may be restarting). This page keeps trying.{status !== null ? ' Showing the last state received.' : ''}
           </Alert>
         )}
         {status === null && !unreachable && <Typography color="text.secondary">Loading…</Typography>}
-        {status !== null && !status.ready && <Typography color="text.secondary">The plugin is starting; the vacuum appears here once it is set up.</Typography>}
+        {status !== null && !status.ready && <Typography color="text.secondary">The plugin is starting; the vacuum appears here once it is set up. If this doesn't change within a minute, check the Matterbridge log.</Typography>}
         {status !== null && status.ready && <VacuumCard status={status} now={now} />}
         {status !== null && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 3 }}>

@@ -103,6 +103,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private roomsLoaded = false;   // the room list was read from Wyze at least once
   private statusFailures = 0;    // status checks in a row that failed
   private lastChecked : number | undefined;   // when Wyze last answered a status check (ms), for the status page
+  private versionText : string | undefined;   // buildInfo(), kept for the status page
   private starting = false;      // a start or resume is being sent to the vacuum
   private idleOnDock = false;   // last status check: docked, idle and no fault
   private isDocked = true;
@@ -598,7 +599,8 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   // part of the answer. The state is read from the Matter device, so the page shows what Home does.
 
   // The page's address, relative to Matterbridge's UI ("./plugins/<name>/"); Matterbridge opens
-  // it in its own dialog from the device's config button.
+  // it in its own dialog from the device's config button. "?device=vacuum" only names the device
+  // for Matterbridge's device link: the page has a single card and doesn't read it.
   statusPageUrl() : string {
     return `./plugins/${this.name}/?device=vacuum`;
   }
@@ -613,7 +615,8 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
 
   statusForPage() : VacuumStatus {
     const C = RoboVacMatterbridgeDynamicPlatform;
-    const base = { version: this.buildInfo(), checkedAt: this.lastChecked ?? null };
+    this.versionText ??= this.buildInfo();   // read from disk once, not on every refresh of the page
+    const base = { version: this.versionText, checkedAt: this.lastChecked ?? null };
     const dev = this.roboticVacuum;
     if( dev === undefined ) {
       return { ...base, ready: false };

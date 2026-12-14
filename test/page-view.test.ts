@@ -23,7 +23,7 @@ test('battery: percentage, charging or full only when it is, and "last known" wh
   assert.equal(batteryText({ battery: 64, charging: 'charging', state: 'unreachable' }), '64% (last known)');
 });
 
-test('last checked: never, just now, seconds, minutes, hours', () => {
+test('last update from Wyze: never, just now, seconds, minutes, hours, days', () => {
   const now = 1_800_000_000_000;
   assert.equal(agoText(null, now), 'never');
   assert.equal(agoText(now - 2000, now), 'just now');
@@ -31,6 +31,7 @@ test('last checked: never, just now, seconds, minutes, hours', () => {
   assert.equal(agoText(now - 40_000, now), '40 s ago');
   assert.equal(agoText(now - 5 * 60_000, now), '5 min ago');
   assert.equal(agoText(now - 2 * 3_600_000 - 1000, now), '2 h ago');
+  assert.equal(agoText(now - 3 * 86_400_000, now), '3 d ago');
 });
 
 test("Wyze's fault names in words", () => {

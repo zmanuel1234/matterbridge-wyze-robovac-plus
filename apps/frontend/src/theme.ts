@@ -18,7 +18,30 @@ export function createAppTheme(mode: ThemeMode): Theme {
   return createTheme({
     palette: {
       mode,
+      // Text on coloured chips meets WCAG AA (4.5:1): MUI picks dark text where white would be too faint.
+      contrastThreshold: 4.5,
       primary: { main: '#1976d2' },
+      // Inside Matterbridge's dialog the dialog's own colour shows through, so the page doesn't look like a second box.
+      ...(embedded ? { background: { default: 'transparent' } } : {}),
     },
   });
+}
+
+/** Shown inside Matterbridge's dialog (an iframe), rather than in a tab of its own. */
+export const embedded = window.self !== window.top;
+
+/**
+ * Matterbridge's own UI theme (the page has the same origin, so it can read it): 'dark' (Matterbridge's
+ * default) and 'light' or 'classic' give dark or light; 'auto', or no access to storage, gives undefined
+ * (follow the OS or browser).
+ *
+ * @returns {ThemeMode | undefined} The mode Matterbridge shows, if it has a fixed one.
+ */
+export function matterbridgeMode(): ThemeMode | undefined {
+  try {
+    const t = localStorage.getItem('mbf-frontend-theme') ?? 'dark';
+    return t === 'auto' ? undefined : t === 'dark' ? 'dark' : 'light';
+  } catch {
+    return undefined;
+  }
 }
