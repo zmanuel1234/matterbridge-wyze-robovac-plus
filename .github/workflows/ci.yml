@@ -18,6 +18,24 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes the published package must bump the version and add its CHANGELOG
+  # section (.github/scripts/check-version-bump.sh), so every merge to main can be released by
+  # auto-release.yml. Dependabot's pull requests are left out: their version is bumped by hand when
+  # they are batched into a release.
+  version:
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version bumped and CHANGELOG section present, when the package changes
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: .github/scripts/check-version-bump.sh "$BASE"
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -25,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -77,8 +95,9 @@ jobs:
             const runtime = process.argv.slice(1).filter((n) => lock.packages[`node_modules/${n}`]?.dev !== true);
             if (runtime.length) { console.log(`Not development-only: ${runtime.join(", ")}`); process.exit(1); }
           ' $failed || exit 1
-          # The plugin's own dependencies, if it has any (npm refuses to check an empty list).
-          if node -e 'const l = require("./package-lock.json"); process.exit(Object.entries(l.packages).some(([k, p]) => k && p.dev !== true) ? 0 : 1)'; then
+          # The plugin's own dependencies, if it has any (npm refuses to check an empty list). Only
+          # installed packages count: npm workspaces and links (a plugin's own page, say) aren't checked.
+          if node -e 'const l = require("./package-lock.json"); process.exit(Object.entries(l.packages).some(([k, p]) => k.startsWith("node_modules/") && !p.link && p.dev !== true) ? 0 : 1)'; then
             npm audit signatures --omit=dev || exit 1
           fi
           echo "::warning::npm's registry kept failing to answer for development-only package(s) $(echo $failed | tr ' ' ','); the plugin's own dependencies were checked in full"
@@ -100,20 +119,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
       - name: Node 22 (package.json "test:matrix")
         run: npm ci && npm run test:matrix
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !cancelled() }}
         with:
           node-version: 24
       - name: Node 24 (package.json "test:matrix")
         if: ${{ !cancelled() }}
         run: npm ci && npm run test:matrix
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !cancelled() }}
         with:
           node-version: 26
