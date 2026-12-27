@@ -67,10 +67,29 @@ for raw, expected in (({"cleanlevel": "1"}, "quiet"), ({"cleanlevel": "2"}, "sta
 
 # The figures wyze-sdk asks Wyze for but leaves out of its Vacuum object: run the real info()
 # against a made-up answer and read them the way the helper does.
+import base64  # noqa: E402
+import struct  # noqa: E402
+import zlib  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 
+def block(field, data):   # a field of a protobuf message, short enough for one byte of length
+    return bytes([field << 3 | 2, len(data)]) + data
+
+
+# A map of one room, 10 x 10 cells of 10 cm from 0, 0.
+ROOM_MAP = base64.b64encode(zlib.compress(
+    block(3, bytes([2 << 3, 10, 3 << 3, 10]) + b"".join(bytes([f << 3 | 5]) + struct.pack("<f", v) for f, v in ((4, 0), (5, 0), (8, 0.1))))
+    + block(4, block(1, bytes([11]) * 100)) + block(12, bytes([1 << 3, 11]) + block(2, b"Den")))).decode()
+
+
 class FakeVenus:
+    def get_current_position(self, did):
+        return SimpleNamespace(data={"data": [{"x": 0.5, "y": 0.5, "is_show": 1, "pose_id": 1, "task_id": 1}]})
+
+    def get_current_map(self, did):
+        return SimpleNamespace(data={"data": {"map": ROOM_MAP, "mapId": 1, "mapName": "Map1", "user_map_name": "Main", "createTime": 1, "updateTime": 1}})
+
     def get_iot_prop(self, did, keys):
         for key in ("filter", "side_brush", "main_brush", "cleanTime", "cleanSize"):
             need(key in keys, f"client.vacuums.info() no longer asks Wyze for {key}")
@@ -95,6 +114,7 @@ vacuum, raw = getVacuumStatus.info_and_raw(FakeVacuums(), "m")
 got = (getVacuumStatus._parts(vacuum), getVacuumStatus._clean_figure(raw, "clean_time", "cleanTime"),
        getVacuumStatus._clean_figure(raw, "clean_size", "cleanSize"))
 need(got == ("filter,12,150;side_brush,20,200;main_brush,30,300", "8", "960"), f"parts, clean time and clean size read as {got!r}")
+need(getVacuumStatus._room(raw) == "Den\tMain", f"the room read as {getVacuumStatus._room(raw)!r}")
 
 # The cleaning history: the request the helper makes, through wyze-sdk's real client.
 from wyze_sdk.service.venus_service import VenusServiceClient  # noqa: E402

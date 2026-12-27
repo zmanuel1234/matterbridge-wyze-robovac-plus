@@ -141,6 +141,8 @@ class _Vacuums:
             logging.getLogger("wyze_sdk.models.devices.base").warning("could not cast value `x` into expected type <class 'int'>")
         for entry in self._list_vacuums():
             entry.update({k: d[k] for k in ("clean_time", "clean_size") if k in d})
+            if d.get("position"):   # as the real info(): what Wyze answers for both, whole
+                entry.update(current_position=d["position"], current_map={"map": d.get("live_map"), "user_map_name": d.get("live_map_name", "Main Floor")})
         lasts = {"filter": 150, "side_brush": 200, "main_brush": 300}
         parts = d.get("parts") or {}
         return NS(

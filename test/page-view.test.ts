@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, cleansOnPage, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, cleansOnPage, kindText, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
@@ -49,7 +49,7 @@ test("a clean's time and area, the area in the units of the browser's language",
 });
 
 test('recent cleans: listed except while the vacuum is out', () => {
-  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1, map: false }];
+  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1, map: false, kind: '', startedBy: '' }];
   const shown = (Object.keys(STATUS) as VacuumState[]).filter((state) => recordsShown({ state, records }).length > 0);
   assert.deepEqual(shown.sort(), ['charging', 'docked', 'offline', 'stopped', 'unknown', 'unreachable']);
 });
@@ -67,13 +67,13 @@ test('when a clean started: by calendar day, not by hours', () => {
 });
 
 test('lists of cleans as one: each once, newest first, the newer details kept', () => {
-  const clean = (startedAt: number, minutes = 1) => ({ startedAt, minutes, squareMetres: 1, map: true });
+  const clean = (startedAt: number, minutes = 1) => ({ startedAt, minutes, squareMetres: 1, map: true, kind: '', startedBy: '' });
   assert.deepEqual(mergeCleans([clean(5), clean(3)], [clean(6), clean(5, 2)], [clean(1)]), [clean(6), clean(5, 2), clean(3), clean(1)]);
   assert.deepEqual(mergeCleans([], []), []);
 });
 
 test('the list of cleans on the page: goes on from the older ones, without gaps', () => {
-  const list = (...starts: number[]) => starts.map((startedAt) => ({ startedAt, minutes: 1, squareMetres: 1, map: true }));
+  const list = (...starts: number[]) => starts.map((startedAt) => ({ startedAt, minutes: 1, squareMetres: 1, map: true, kind: '', startedBy: '' }));
   const totals = (cleans: number) => ({ cleans, minutes: 1, squareMetres: 1 });
   const at = (...args: Parameters<typeof cleansOnPage>) => {
     const { records, ...rest } = cleansOnPage(...args);
@@ -104,6 +104,11 @@ test('live map: fits the vacuum too, and says when its place is old', () => {
   assert.equal(mapNote({ ...map, dock: null }, null), 'Grey: where the vacuum was last seen.');
   assert.match(mapNote({ ...map, vacuum: null }, null), /hasn't said/);
   assert.deepEqual(['Living Room', 'The really quite long name'].map(shortName), ['Living Room', 'The really quit…']);
+});
+
+test('what a past clean was; how it was started only when not by hand', () => {
+  const text = (kind: string, startedBy: string) => kindText({ kind, startedBy });
+  assert.deepEqual([text('Whole home', 'Manual'), text('Chosen rooms', 'Timer'), text('', 'Timer'), text('', ''), text('', 'manual')], ['Whole home', 'Chosen rooms, Timer', 'Timer', '', '']);
 });
 
 test('totals of all cleans', () => {

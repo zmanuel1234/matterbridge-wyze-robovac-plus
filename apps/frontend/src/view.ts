@@ -145,6 +145,11 @@ export function cleansOnPage(kept: VacuumRecord[], latest: VacuumRecord[], end: 
   return { records, more: joined, mayHaveMore: records.length > 0 && !all && !atEnd, endNote: atEnd && !all };
 }
 
+/** What a past clean was: "Whole home". How it was started only when not by hand, as most are. */
+export function kindText({ kind, startedBy }: Pick<VacuumRecord, 'kind' | 'startedBy'>): string {
+  return [kind, startedBy.toLowerCase() === 'manual' ? '' : startedBy].filter((t) => t !== '').join(', ');
+}
+
 /** "36 cleans in all: 11 h 23 min, 5,594 sq ft". */
 export function totalsText(totals: VacuumTotals, language: string): string {
   return `${totals.cleans.toLocaleString(language)} clean${totals.cleans === 1 ? '' : 's'} in all: ${minutesText(totals.minutes)}, ${areaText(totals.squareMetres, language)}`;

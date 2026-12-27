@@ -13,6 +13,7 @@
 # rather than through wyze-sdk's parser, which keeps everything and leaves some fields unnamed.
 import base64
 import json
+import math
 import struct
 import zlib
 
@@ -86,8 +87,8 @@ def png(rows, width):
             + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + chunk(b"IEND", b""))
 
 
-def read_map(blob):
-    """What this script prints, from Wyze's map. ValueError if it can't be read."""
+def unpacked(blob):
+    """The fields of Wyze's map. ValueError if it can't be read."""
     try:
         unpack = zlib.decompressobj()
         raw = unpack.decompress(base64.b64decode(blob), MAX_BYTES)
@@ -95,7 +96,11 @@ def read_map(blob):
         raise ValueError("not a map") from e
     if unpack.unconsumed_tail:
         raise ValueError("too large")
-    top = fields(raw)
+    return fields(raw)
+
+
+def grid_of(top):
+    """(cells, across, down, left, low, size of a cell in metres); rows go upwards from "low"."""
     head = inner(top, 3)
     across, down, left, low, cell = (number(head, f, 0) for f in (2, 3, 4, 5, 8))
     grid = inner(top, 4).get(1, [b""])[-1]
@@ -103,7 +108,34 @@ def read_map(blob):
         raise ValueError("no grid")
     if metres(left) is None or metres(low) is None or not 0.001 < cell < 1:
         raise ValueError("no scale")
+    return grid, across, down, left, low, cell
 
+
+def room_at(blob, x, y):
+    """The name of the room at this place (metres, y upwards as Wyze gives it), or None. On a wall or
+    in a corner not explored: the room most cells around it are of. ValueError if the map can't be read."""
+    top = unpacked(blob)
+    grid, across, down, left, low, cell = grid_of(top)
+    column, row = math.floor((x - left) / cell), math.floor((y - low) / cell)
+    names = {}
+    for room in top.get(12, []):
+        room = fields(room)
+        name = room.get(2, [b""])[-1]
+        if isinstance(name, bytes) and name.strip():
+            names[number(room, 1, 0)] = name.decode("utf-8", "replace")
+    for reach in (0, 3):   # 3 cells: 15 cm on the maps seen
+        around = [grid[r * across + c] for r in range(max(0, row - reach), min(down, row + reach + 1))
+                  for c in range(max(0, column - reach), min(across, column + reach + 1))]
+        found = [names[v] for v in around if v in names]
+        if found:
+            return max(sorted(set(found)), key=found.count)
+    return None
+
+
+def read_map(blob):
+    """What this script prints, from Wyze's map. ValueError if it can't be read."""
+    top = unpacked(blob)
+    grid, across, down, left, low, cell = grid_of(top)
     look = bytes(0 if v == 0 else 3 if v == WALL else 2 if v == UNKNOWN else 1 for v in range(256))
     grid = grid.translate(look)
     rows = [grid[r * across:(r + 1) * across] for r in range(down)]
