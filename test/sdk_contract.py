@@ -64,6 +64,37 @@ for raw, expected in (({"cleanlevel": "1"}, "quiet"), ({"cleanlevel": "2"}, "sta
     got = getVacuumStatus._suction(Vacuum(mac="m", product_model="JA_RO2", **raw))
     need(got == expected, f"suction level {raw} read as {got!r}, expected {expected!r}")
 
+# The figures wyze-sdk asks Wyze for but leaves out of its Vacuum object: run the real info()
+# against a made-up answer and read them the way the helper does.
+from types import SimpleNamespace  # noqa: E402
+
+
+class FakeVenus:
+    def get_iot_prop(self, did, keys):
+        for key in ("filter", "side_brush", "main_brush", "cleanTime", "cleanSize"):
+            need(key in keys, f"client.vacuums.info() no longer asks Wyze for {key}")
+        return SimpleNamespace(data={"data": {"props": {"mode": 0, "filter": 12, "side_brush": "20", "main_brush": 30, "cleanTime": 7, "cleanSize": 145}}})
+
+    def get_status(self, did):
+        return SimpleNamespace(data={"data": {"eventFlag": {}, "heartBeat": {"clean_time": 8, "clean_size": 960}}})
+
+    def __getattr__(self, name):
+        return lambda **_kwargs: SimpleNamespace(data={})
+
+
+class FakeVacuums(VacuumsClient):
+    def __init__(self):
+        self._token, self._base_url = "t", None
+
+
+BASE = VacuumsClient.__mro__[1]   # wyze-sdk calls these two through super()
+BASE._list_devices = lambda self, **_kwargs: [{"mac": m, "product_model": "JA_RO2", "product_type": "Common"} for m in ("other", "m")]
+BASE._venus_client = lambda self: FakeVenus()
+vacuum, raw = getVacuumStatus.info_and_raw(FakeVacuums(), "m")
+got = (getVacuumStatus._parts(vacuum), getVacuumStatus._clean_figure(raw, "clean_time", "cleanTime"),
+       getVacuumStatus._clean_figure(raw, "clean_size", "cleanSize"))
+need(got == ("filter,12,150;side_brush,20,200;main_brush,30,300", "8", "960"), f"parts, clean time and clean size read as {got!r}")
+
 version = getattr(getattr(wyze_sdk, "version", None), "__version__", "?")
 if problems:
     print(f"wyze-sdk {version} on Python {sys.version.split()[0]}: {len(problems)} problem(s)")

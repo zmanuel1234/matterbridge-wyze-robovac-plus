@@ -4,23 +4,53 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, BADGES, batteryText, faultText } from '../apps/frontend/src/view.js';
-import type { VacuumState } from '../src/vacuumStatus.js';
+import { agoText, areaText, faultText, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote } from '../apps/frontend/src/view.js';
+import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
-test('every state has a badge; problems are red', () => {
+const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
+  runMode: 'Dock', suction: 'Quiet', floors: [], clean: null, parts: [] };
+const FLOOR = { name: 'Main', rooms: [{ name: 'Kitchen', selected: false, current: true }, { name: 'Den', selected: false, current: false }] };
+
+test('every state has its words', () => {
   const states: VacuumState[] = ['cleaning', 'paused', 'returning', 'docked', 'charging', 'stopped', 'error', 'offline', 'unreachable', 'unknown'];
-  assert.deepEqual(Object.keys(BADGES).sort(), [...states].sort());
-  for (const s of ['error', 'offline', 'unreachable'] as const) assert.equal(BADGES[s].color, 'error', s);
-  assert.equal(BADGES.unknown.label, 'Waiting for the first check');
+  assert.deepEqual(Object.keys(STATUS).sort(), [...states].sort());
 });
 
-test('battery: percentage, charging or full only when it is, and "last known" when it can be out of date', () => {
-  assert.equal(batteryText({ battery: null, charging: null, state: 'unknown' }), '—');
-  assert.equal(batteryText({ battery: 80, charging: 'not charging', state: 'cleaning' }), '80%');
-  assert.equal(batteryText({ battery: 55, charging: 'charging', state: 'charging' }), '55%, charging');
-  assert.equal(batteryText({ battery: 100, charging: 'full', state: 'docked' }), '100%, full');
-  assert.equal(batteryText({ battery: 12, charging: 'not charging', state: 'offline' }), '12% (last known)');
-  assert.equal(batteryText({ battery: 64, charging: 'charging', state: 'unreachable' }), '64% (last known)');
+test('the line under the status: room, run mode, ready, resuming, last known; nothing made up', () => {
+  assert.equal(statusNote(READY), 'Fully charged and ready to clean');
+  assert.equal(statusNote({ ...READY, battery: null }), null);
+  assert.equal(statusNote({ ...READY, state: 'cleaning', runMode: 'Clean', floors: [FLOOR] }), 'Kitchen');
+  assert.equal(statusNote({ ...READY, state: 'cleaning', runMode: 'Clean Den' }), 'Clean Den');
+  assert.equal(statusNote({ ...READY, state: 'cleaning', runMode: 'Clean' }), null);
+  assert.equal(statusNote({ ...READY, state: 'charging', runMode: 'Dock', battery: 40 }), null);
+  assert.equal(statusNote({ ...READY, state: 'charging', runMode: 'Clean', battery: 40 }), 'Resumes cleaning when charged');
+  assert.equal(statusNote({ ...READY, state: 'offline', battery: 12 }), 'Battery level is the last known');
+  assert.equal(statusNote({ ...READY, state: 'error' }), null);
+});
+
+test('the line under Rooms', () => {
+  assert.match(roomsNote({ ...READY, floors: [FLOOR] }) ?? '', /None chosen/);
+  assert.equal(roomsNote({ ...READY, state: 'cleaning', floors: [FLOOR] }), null);
+  assert.match(roomsNote({ ...READY, floors: [{ name: 'Main', rooms: [{ name: 'Den', selected: true, current: false }] }] }) ?? '', /Ticked/);
+});
+
+test('parts: hours left, due from 10 % down', () => {
+  assert.deepEqual(partText({ name: 'Filter', hoursLeft: 138, lasts: 150 }), { text: '138 h left', due: false, percent: 92 });
+  assert.deepEqual(partText({ name: 'Filter', hoursLeft: 12, lasts: 150 }), { text: '12 h left, replace soon', due: true, percent: 8 });
+  assert.deepEqual(partText({ name: 'Filter', hoursLeft: 0, lasts: 150 }), { text: 'Replace now', due: true, percent: 0 });
+});
+
+test("a clean's time and area, the area in the units of the browser's language", () => {
+  assert.equal(minutesText(24), '24 min');
+  assert.equal(minutesText(65), '1 h 05 min');
+  assert.equal(areaText(28.8, 'en-US'), '310 sq ft');
+  assert.equal(areaText(28.8, 'en-GB'), '29 m²');
+  assert.equal(areaText(1.45, 'ro'), '1.4 m²');
+});
+
+test('the version, and its build details apart', () => {
+  assert.deepEqual(splitVersion('1.7.0 (GitHub release v1.7.0, commit abc)'), { version: '1.7.0', build: 'GitHub release v1.7.0, commit abc' });
+  assert.deepEqual(splitVersion('1.7.0'), { version: '1.7.0', build: null });
 });
 
 test('last update from Wyze: never, just now, seconds, minutes, hours, days', () => {

@@ -1,19 +1,17 @@
-// The plugin's status page in Matterbridge: one read-only card with the vacuum's state, from
+// The plugin's status page in Matterbridge: read-only, the vacuum's state, from
 // GET api/vacuum every few seconds while the page is visible. Based on Luligu's
 // matterbridge-plugin-template frontend (header, theme button, theme handling).
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
 import CheckIcon from '@mui/icons-material/Check';
-import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
-import { Alert, Box, Card, CardContent, Chip, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { VacuumReady, VacuumStatus } from '../../../src/vacuumStatus.js';
-import icon from './assets/icon.svg';
-import { createAppTheme, DARK_QUERY, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, BADGES, batteryText, faultText } from './view.ts';
+import type { VacuumClean, VacuumPart, VacuumReady, VacuumStatus } from '../../../src/vacuumStatus.js';
+import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
+import { agoText, areaText, faultText, lastKnown, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -21,6 +19,8 @@ const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
 const SR_ONLY = {
   border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px',
 } as const;
+/** Behind white text: the room being cleaned, in both themes. */
+const ROOM_NOW = '#237674';
 /** How often the page asks the plugin for the state while it is visible. The plugin answers from memory: no Wyze call. */
 const REFRESH_MS = 5000;
 
@@ -46,16 +46,14 @@ const NEXT_PREFERENCE: Record<ThemePreference, ThemePreference> = { auto: 'light
 
 function Header({ preference, onToggleTheme }: { preference: ThemePreference; onToggleTheme: () => void }) {
   const themeIcon = preference === 'auto' ? <BrightnessAutoIcon /> : preference === 'light' ? <Brightness7Icon /> : <Brightness4Icon />;
+  const label = `Theme: ${preference}. Switch to ${NEXT_PREFERENCE[preference]}`;
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 3 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
-        <img src={icon} alt="" width={48} height={48} />
-        <Typography variant="h5" component="h1" sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
-          Wyze RoboVac Plus
-        </Typography>
-      </Box>
-      <Tooltip title={`Theme: ${preference}. Switch to ${NEXT_PREFERENCE[preference]}`}>
-        <IconButton onClick={onToggleTheme} color="inherit" aria-label={`Theme: ${preference}. Switch to ${NEXT_PREFERENCE[preference]}`}>
+    <Box component="header" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 2 }}>
+      <Typography component="h1" sx={{ fontSize: '1.0625rem', fontWeight: 600 }}>
+        Robot Vacuum
+      </Typography>
+      <Tooltip title={label}>
+        <IconButton onClick={onToggleTheme} aria-label={label} sx={{ width: 44, height: 44, mr: -1.25, color: 'text.secondary' }}>
           {themeIcon}
         </IconButton>
       </Tooltip>
@@ -63,41 +61,190 @@ function Header({ preference, onToggleTheme }: { preference: ThemePreference; on
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+const RING = 2 * Math.PI * 60;
+
+/** The vacuum from above, with the battery level as a ring around it. */
+function BatteryRing({ status }: { status: VacuumReady }) {
+  const { battery, charging, state } = status;
+  const old = lastKnown(state);
+  const low = battery !== null && battery <= 20 && charging === 'not charging';
+  const colour = old ? 'text.disabled' : low ? 'warning.main' : charging === 'charging' || charging === 'full' ? 'success.main' : 'primary.main';
+  const label = battery === null ? 'Battery level not known yet' : `Battery ${battery}%${old ? ', last known' : charging === 'charging' ? ', charging' : charging === 'full' ? ', full' : ''}`;
   return (
-    <>
-      <Typography variant="body2" color="text.secondary" component="dt">
-        {label}
-      </Typography>
-      <Typography variant="body2" component="dd" sx={{ m: 0 }}>
-        {children}
-      </Typography>
-    </>
+    <Box component="svg" role="img" aria-label={label} viewBox="0 0 132 132" sx={{ width: { xs: 116, sm: 132 }, flex: 'none', color: colour }}>
+      <Box component="circle" cx="66" cy="66" r="60" sx={{ color: 'divider', fill: 'none', stroke: 'currentColor', strokeWidth: 8 }} />
+      {battery !== null && battery > 0 && (
+        <circle cx="66" cy="66" r="60" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"
+          strokeDasharray={`${(RING * battery) / 100} ${RING}`} transform="rotate(-90 66 66)" />
+      )}
+      <Box component="circle" cx="66" cy="66" r="48" sx={{ color: 'action.hover', fill: 'currentColor' }} />
+      <Box component="path" d="M34 47a37 37 0 0 1 64 0" sx={{ color: 'text.disabled', fill: 'none', stroke: 'currentColor', strokeWidth: 4, strokeLinecap: 'round' }} />
+      <Box component="text" x="66" y="76" textAnchor="middle" sx={{ color: 'text.primary', fill: 'currentColor', fontSize: 27, fontWeight: 600 }}>
+        {battery === null ? '–' : `${battery}%`}
+      </Box>
+    </Box>
   );
 }
 
-function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
-  const badge = BADGES[status.state];
-  const multiFloor = status.floors.length > 1;
-  const anySelected = status.floors.some((f) => f.rooms.some((r) => r.selected));
+function Hero({ status, now }: { status: VacuumReady; now: number }) {
+  const note = statusNote(status);
+  const inRun = status.state === 'cleaning' || status.state === 'paused';
   return (
-    <Card variant={embedded ? 'outlined' : 'elevation'} sx={{ maxWidth: 640 }}>
-      <CardContent>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
-          <CleaningServicesIcon color="action" />
-          <Typography variant="h6" component="h2" sx={{ flexGrow: 1 }}>
-            Robot Vacuum
+    <Box component="section" aria-label="Status" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 2.25, sm: 3 } }}>
+      <BatteryRing status={status} />
+      <Box sx={{ minWidth: 0 }}>
+        <Box role="status">
+          <Typography component="p" sx={{ fontSize: STATUS[status.state].length > 10 ? '1.5rem' : '2rem', fontWeight: 700, lineHeight: 1.12, letterSpacing: '-0.01em' }}>
+            {STATUS[status.state]}
           </Typography>
-          <Box role="status">
-            <Box component="span" sx={SR_ONLY}>
-              Status:{' '}
-            </Box>
-            <Chip label={badge.label} color={badge.color} />
+          {note !== null && (
+            <Typography component="p" sx={{ mt: 0.75, lineHeight: 1.35, overflowWrap: 'anywhere', ...(inRun ? { fontSize: '1.1875rem', fontWeight: 600, color: 'primary.main' } : { fontSize: '1rem' }) }}>
+              {note}
+            </Typography>
+          )}
+        </Box>
+        <Typography component="p" sx={{ mt: 0.75, fontSize: '0.875rem', lineHeight: 1.4, color: 'text.secondary' }}>
+          {status.suction !== null && (
+            <>
+              {status.suction} suction
+              <br />
+            </>
+          )}
+          {status.checkedAt === null ? 'No answer from Wyze yet' : `Updated ${agoText(status.checkedAt, now)}`}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+function Section({ title, note, children }: { title: string; note?: string | null; children: React.ReactNode }) {
+  return (
+    <Box component="section" aria-label={title}>
+      <Typography component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}>
+        {title}
+      </Typography>
+      {note != null && (
+        <Typography component="p" sx={{ mt: 0.25, fontSize: '0.875rem', lineHeight: 1.4, color: 'text.secondary' }}>
+          {note}
+        </Typography>
+      )}
+      <Box sx={{ mt: 1.5 }}>{children}</Box>
+    </Box>
+  );
+}
+
+function CleanFigures({ clean }: { clean: VacuumClean }) {
+  const figures = [
+    clean.minutes === null ? null : { value: minutesText(clean.minutes), label: 'cleaning time' },
+    clean.squareMetres === null ? null : { value: areaText(clean.squareMetres, navigator.language), label: 'covered' },
+  ].filter((f) => f !== null);
+  return (
+    <Box component="section" aria-label="This clean" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 5, rowGap: 1.5 }}>
+      {figures.map((f) => (
+        <Box key={f.label}>
+          <Typography component="p" sx={{ fontSize: '1.875rem', fontWeight: 600, lineHeight: 1.15 }}>
+            {f.value}
+          </Typography>
+          <Typography component="p" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
+            {f.label}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+function Parts({ parts }: { parts: VacuumPart[] }) {
+  return (
+    <Section title="Parts">
+      <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.75 }}>
+        {parts.map((part) => {
+          const { text, due, percent } = partText(part);
+          return (
+            <li key={part.name}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5, mb: 0.75 }}>
+                <span>{part.name}</span>
+                <Box component="span" sx={{ textAlign: 'right', color: due ? 'warning.main' : 'text.secondary' }}>
+                  {text}
+                </Box>
+              </Box>
+              <Box aria-hidden sx={{ height: 6, borderRadius: 3, bgcolor: 'divider', overflow: 'hidden' }}>
+                <Box sx={{ height: '100%', borderRadius: 3, width: `${percent}%`, bgcolor: due ? 'warning.main' : 'primary.main' }} />
+              </Box>
+            </li>
+          );
+        })}
+      </Box>
+    </Section>
+  );
+}
+
+function Rooms({ status }: { status: VacuumReady }) {
+  const floors = status.floors.filter((f) => f.rooms.length > 0);
+  if (floors.length === 0) {
+    return (
+      <Section title="Rooms" note="No rooms from Wyze yet.">
+        {null}
+      </Section>
+    );
+  }
+  const inRun = status.state === 'cleaning' || status.state === 'paused';
+  return (
+    <Section title="Rooms" note={roomsNote(status)}>
+      {floors.map((floor) => (
+        <Box key={floor.name} sx={{ '& + &': { mt: 2 } }}>
+          {floors.length > 1 && (
+            <Typography component="h3" sx={{ mb: 0.75, fontSize: '0.875rem', color: 'text.secondary' }}>
+              {floor.name}
+            </Typography>
+          )}
+          <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
+            {floor.rooms.map((room) => {
+              // Marked as being cleaned only while it is (not frozen in while offline or stuck).
+              const now = room.current && inRun;
+              return (
+                <Box component="li" key={room.name} sx={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 44, px: 1.75, py: 1, borderRadius: 2.5, overflowWrap: 'anywhere',
+                  ...(now ? { gridColumn: '1 / -1', order: -1, bgcolor: ROOM_NOW, color: '#fff', fontWeight: 600 } : { bgcolor: 'action.hover' }),
+                  ...(room.selected && !now ? { boxShadow: (t) => `inset 0 0 0 1.5px ${t.palette.primary.main}` } : {}),
+                }}>
+                  <span>
+                    {room.name}
+                    {room.selected && (
+                      <Box component="span" sx={SR_ONLY}>
+                        , chosen in the Home app
+                      </Box>
+                    )}
+                  </span>
+                  {now ? (
+                    <Box component="span" sx={{ fontSize: '0.875rem', fontWeight: 400 }}>
+                      {status.state === 'paused' ? 'Paused here' : 'Cleaning now'}
+                    </Box>
+                  ) : (
+                    room.selected && <CheckIcon aria-hidden fontSize="small" color="primary" />
+                  )}
+                </Box>
+              );
+            })}
           </Box>
         </Box>
+      ))}
+    </Section>
+  );
+}
 
+function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
+  // While it is on a run the rooms matter most; on its dock, the parts. The recent cleans and the
+  // map to come go in the first column, after what is there now.
+  const inRun = ['cleaning', 'paused', 'returning', 'error'].includes(status.state);
+  const parts = status.parts.length > 0 && <Parts parts={status.parts} />;
+  const rooms = <Rooms status={status} />;
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, alignItems: 'start', columnGap: 8, rowGap: 3.5 }}>
+      <Box sx={{ display: 'grid', gap: 3.5 }}>
+        <Hero status={status} now={now} />
         {(status.problem !== null || status.fault !== null) && (
-          <Alert severity={status.problem !== null ? 'error' : 'warning'} sx={{ mb: 2 }}>
+          <Alert severity={status.problem !== null ? 'error' : 'warning'}>
             {status.problem}
             {status.fault !== null && (
               <Typography variant="body2" component="span" sx={{ display: 'block' }}>
@@ -106,69 +253,32 @@ function VacuumCard({ status, now }: { status: VacuumReady; now: number }) {
             )}
           </Alert>
         )}
+        {status.clean !== null && <CleanFigures clean={status.clean} />}
+      </Box>
+      <Box sx={{ display: 'grid', gap: 3.5 }}>
+        {inRun ? rooms : parts}
+        {inRun ? parts : rooms}
+      </Box>
+    </Box>
+  );
+}
 
-        <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 3, rowGap: 0.75, mt: 0, mb: 2 }}>
-          <Row label="Battery">{batteryText(status)}</Row>
-          <Row label="Run mode">{status.runMode ?? '—'}</Row>
-          <Row label="Suction">{status.suction ?? '—'}</Row>
-          <Row label="Last update from Wyze">{agoText(status.checkedAt, now)}</Row>
-        </Box>
-
-        <Typography variant="subtitle2" component="h3" gutterBottom>
-          Rooms
-        </Typography>
-        {status.floors.every((f) => f.rooms.length === 0) && (
-          <Typography variant="body2" color="text.secondary">
-            No rooms from Wyze yet.
-          </Typography>
-        )}
-        {status.floors
-          .filter((f) => f.rooms.length > 0)
-          .map((floor) => (
-            <Box key={floor.name} sx={{ mb: 1 }}>
-              {multiFloor && (
-                <Typography variant="caption" color="text.secondary" component="h4" sx={{ mb: 0.5, mt: 0 }}>
-                  {floor.name}
-                </Typography>
-              )}
-              <Box component="ul" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, listStyle: 'none', p: 0, m: 0 }}>
-                {floor.rooms.map((room) => {
-                  // "cleaning now" only while it is (not frozen in while offline or stuck)
-                  const cleaningNow = room.current && status.state === 'cleaning';
-                  return (
-                    <li key={room.name}>
-                      <Chip
-                        size="small"
-                        icon={room.selected ? <CheckIcon aria-hidden /> : undefined}
-                        label={
-                          <>
-                            {room.name}
-                            {cleaningNow && ' · cleaning now'}
-                            {room.selected && (
-                              <Box component="span" sx={SR_ONLY}>
-                                , chosen for the next clean
-                              </Box>
-                            )}
-                          </>
-                        }
-                        color={cleaningNow || room.selected ? 'primary' : 'default'}
-                        variant={room.selected ? 'filled' : 'outlined'}
-                        // Long room names wrap instead of being cut off.
-                        sx={{ height: 'auto', minHeight: 24, maxWidth: '100%', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }}
-                      />
-                    </li>
-                  );
-                })}
-              </Box>
-            </Box>
-          ))}
-        {anySelected && (
-          <Typography variant="caption" color="text.secondary">
-            ✓ Chosen in the Home app for the next clean.
-          </Typography>
-        )}
-      </CardContent>
-    </Card>
+function Footer({ version }: { version: string }) {
+  const v = splitVersion(version);
+  return (
+    <Box component="footer" sx={{ mt: 5, fontSize: '0.8125rem', lineHeight: 1.5, color: 'text.secondary' }}>
+      Control it from Home, Alexa or the Wyze app.
+      {v.build === null ? (
+        <div>Version {v.version}</div>
+      ) : (
+        <details>
+          <Box component="summary" sx={{ cursor: 'pointer', width: 'fit-content', py: 0.75 }}>
+            Version {v.version}
+          </Box>
+          matterbridge-wyze-robovac-plus, {v.build}
+        </details>
+      )}
+    </Box>
   );
 }
 
@@ -177,7 +287,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState<boolean>(() => window.matchMedia(DARK_QUERY).matches);
   // 'auto': inside Matterbridge's dialog, Matterbridge's own theme (dark unless changed there), else the OS or browser.
   const mode: ThemeMode = preference === 'auto' ? ((embedded ? matterbridgeMode() : undefined) ?? (systemDark ? 'dark' : 'light')) : preference;
-  const theme = useMemo(() => createAppTheme(mode), [mode]);
+  const theme = useMemo(() => createAppTheme(mode, dialogShowsThrough(preference)), [mode, preference]);
   const [status, setStatus] = useState<VacuumStatus | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   // Matterbridge (3.11.2 and later) answers 401 to a page opened in a tab of its own while nobody is signed in to its UI.
@@ -252,26 +362,22 @@ export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <Container maxWidth="md" sx={{ pb: 4 }}>
+      <Container maxWidth="md" sx={{ px: 2.5, pb: 3 }}>
         <Header preference={preference} onToggleTheme={toggleTheme} />
         {signedOut && (
-          <Alert severity="info" sx={{ mb: 2, maxWidth: 640 }}>
+          <Alert severity="info" sx={{ mb: 2 }}>
             Sign in to Matterbridge first (open its main page), then reload this page.
           </Alert>
         )}
         {unreachable && !signedOut && (
-          <Alert severity="warning" sx={{ mb: 2, maxWidth: 640 }}>
+          <Alert severity="warning" sx={{ mb: 2 }}>
             Can't reach the plugin right now (Matterbridge may be restarting). This page keeps trying.{status !== null ? ' Showing the last state received.' : ''}
           </Alert>
         )}
         {status === null && !unreachable && !signedOut && <Typography color="text.secondary">Loading…</Typography>}
         {status !== null && !status.ready && <Typography color="text.secondary">The plugin is starting; the vacuum appears here once it is set up. If this doesn't change within a minute, check the Matterbridge log.</Typography>}
-        {status !== null && status.ready && <VacuumCard status={status} now={now} />}
-        {status !== null && (
-          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 3 }}>
-            matterbridge-wyze-robovac-plus {status.version}. Read-only: control the vacuum from Home, Alexa or the Wyze app.
-          </Typography>
-        )}
+        {status !== null && status.ready && <Vacuum status={status} now={now} />}
+        {status !== null && <Footer version={status.version} />}
       </Container>
     </ThemeProvider>
   );

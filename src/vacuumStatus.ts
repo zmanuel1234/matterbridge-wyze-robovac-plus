@@ -15,13 +15,28 @@ export interface VacuumRoom {
   name: string;
   /** Picked in Home for the next (or current) run. */
   selected: boolean;
-  /** Being cleaned now. */
+  /** The only room of the run started from Home. Never set for a run of several rooms: Wyze doesn't say which one it is in. */
   current: boolean;
 }
 
 export interface VacuumFloor {
   name: string;
   rooms: VacuumRoom[];
+}
+
+/** A part that wears out, as Wyze counts its hours. */
+export interface VacuumPart {
+  name: string;
+  /** Hours of cleaning left, 0 when it is due. */
+  hoursLeft: number;
+  /** Hours a new one lasts. */
+  lasts: number;
+}
+
+/** The running clean so far; a figure Wyze hasn't given yet is null. */
+export interface VacuumClean {
+  minutes: number | null;
+  squareMetres: number | null;
 }
 
 interface Common {
@@ -51,6 +66,10 @@ export interface VacuumReady extends Common {
   /** Suction level: Standard, Quiet or Strong, or null if unknown. */
   suction: string | null;
   floors: VacuumFloor[];
+  /** The running clean, also while paused or returning; null when there is none or its figures aren't in yet. */
+  clean: VacuumClean | null;
+  /** Empty if Wyze reports none. */
+  parts: VacuumPart[];
 }
 
 export type VacuumStatus = VacuumNotReady | VacuumReady;
