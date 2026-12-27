@@ -389,12 +389,45 @@ test('recent cleans: totals and maps; a map is asked of Wyze when opened, once, 
   await Promise.all(maps);
   W.set({ files_hold: 0 });
 
-  // Kept only for the cleans listed.
   await rounds(1, OUT);
   await rounds(1, { ...DOCKED, totals: null, records: [withMap(300, 'https://maps.example/gone'), rec(500, 9, 900)] });
-  assert.deepEqual([...p.runMaps.keys()], [300000]);
   assert.equal((await p.onFetch('GET', 'vacuum')).totals, null);
-  assert.equal(await map(200000), undefined);
+  assert.notEqual((await map(200000)).picture, null, 'one the page still shows after a new clean moved the list on');
+
+  // Not kept without end.
+  const kept = Array.from({ length: 40 }, (_, i) => [i, Promise.resolve({ picture: 'x' })]);
+  p.runMaps = new Map(kept);
+  W.set({ files: { [LINK]: PNG }, records: [withMap(200, LINK)] });
+  await map(200000);
+  assert.equal(p.runMaps.size, 30);
+  assert.ok(p.runMaps.has(200000));
+});
+
+test('older cleans: 15 at a time before one the page has, with their maps, to the end', async () => {
+  const LINK = 'https://maps.example/old';
+  const all = Array.from({ length: 36 }, (_, i) => ({ ...rec(1_700_000_000 + i * 100_000, i + 1, 100), map_img_big_url: LINK }));
+  const start = (n) => all[n].timeBegin * 1000;
+  const older = async (before) => (await p.onFetch('GET', 'cleans', { before: String(before) }))?.records;
+  for (const how of [true, 'no time']) {
+    Object.assign(p, RECORDS_AT_START, { knownCleans: new Map(), runMaps: new Map() });
+    await rounds(1, { ...DOCKED, records: all, records_paged: how, files: { [LINK]: '\x89PNG\r\n\x1a\nold' }, clean_time: 36, clean_size: 100 });
+    assert.deepEqual((await records()).map((s) => s * 1000), [35, 34, 33, 32, 31].map(start));
+    assert.equal(await older(start(5)), undefined, 'not one the page was given');
+    assert.equal(await p.onFetch('GET', 'cleans'), undefined);
+    assert.equal(await p.onFetch('POST', 'cleans', { before: String(start(31)) }), undefined);
+    const second = await older(start(31));
+    assert.deepEqual(second.map((r) => r.startedAt), Array.from({ length: 15 }, (_, i) => start(30 - i)), String(how));
+    assert.deepEqual(Object.keys(second[0]).sort(), ['map', 'minutes', 'squareMetres', 'startedAt']);
+    const third = await older(start(16));
+    assert.deepEqual(third.map((r) => r.startedAt), Array.from({ length: 15 }, (_, i) => start(15 - i)));
+    assert.deepEqual((await older(start(1))).map((r) => r.startedAt), [start(0)]);
+    assert.deepEqual(await older(start(0)), []);
+    assert.notEqual((await p.onFetch('GET', 'run-map', { started: String(start(3)) })).picture, null, 'the map of an old one');
+    assert.deepEqual((await records()).length, 5, 'the latest stay as they are');
+  }
+  W.set({ records_error: true });
+  assert.equal(await older(start(31)), null);
+  W.set({ records_error: false, records_paged: false });
 });
 
 test('recent cleans: the status loop reads them', async () => {

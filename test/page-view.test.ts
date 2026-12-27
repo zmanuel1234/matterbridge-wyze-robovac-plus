@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
@@ -64,6 +64,12 @@ test('when a clean started: by calendar day, not by hours', () => {
   assert.equal(whenText(at(2025, 11, 27, 10, 0), now, 'en-GB'), 'Dec 27, 2025, 10:00');
   assert.match(whenText(at(2026, 11, 5, 21, 1), now, 'en-US'), /^Dec 5, 9:01\u00a0PM$/);
   assert.equal(areaText(0, 'en-GB'), '0 m²');
+});
+
+test('lists of cleans as one: each once, newest first, the newer details kept', () => {
+  const clean = (startedAt: number, minutes = 1) => ({ startedAt, minutes, squareMetres: 1, map: true });
+  assert.deepEqual(mergeCleans([clean(5), clean(3)], [clean(6), clean(5, 2)], [clean(1)]), [clean(6), clean(5, 2), clean(3), clean(1)]);
+  assert.deepEqual(mergeCleans([], []), []);
 });
 
 test('totals of all cleans', () => {

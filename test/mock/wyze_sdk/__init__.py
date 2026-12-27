@@ -15,7 +15,8 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   records             optional cleaning history as Wyze sends it: [{"timeBegin": s, "cleanTime": min, "cleanSize": ...}]
                       absent or null: an answer without the list
   totals              optional {"total": cleans, "cleanTime": ..., "cleanSize": ...} beside the records
-  records_paged       true: only as many as asked for, as the real one
+  records_paged       as the real one: only as many as asked for, the latest up to the time asked for;
+                      "no time": the time is ignored
   records_hold        seconds the answer takes
   records_error       true: reading it fails
   maps                optional [{"name": floor, "rooms": [...]}, ...]; like the real
@@ -100,7 +101,12 @@ class _Vacuums:
         if d.get("records_error"):
             raise WyzeApiError("records unavailable (test)", {"code": 3})
         time.sleep(d.get("records_hold") or 0)
-        return NS(data={"data": {"data": d["records"][:limit] if d.get("records_paged") else d.get("records"), **(d.get("totals") or {})}})
+
+        def _page(records, limit, since, how):
+            upto = float("inf") if how == "no time" else since.timestamp()
+            return [r for r in sorted(records, key=lambda r: -r["timeBegin"]) if r["timeBegin"] <= upto][:limit]
+
+        return NS(data={"data": {"data": _page(d["records"], limit, since, d["records_paged"]) if d.get("records_paged") else d.get("records"), **(d.get("totals") or {})}})
 
     def _list_vacuums(self):
         return [{"mac": VACUUM_MAC, "product_model": "JA_RO2"}]

@@ -1,6 +1,6 @@
 // What the page shows for a status from the plugin (GET api/vacuum): plain functions, no React,
 // so they are tested with the plugin's tests (test/page-view.test.ts).
-import type { VacuumPart, VacuumReady, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
+import type { VacuumPart, VacuumReady, VacuumRecord, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
 
 /** The status in words, the largest text on the page. */
 export const STATUS: Record<VacuumState, string> = {
@@ -90,6 +90,11 @@ export function whenText(startedAt: number, now: number, language: string): stri
     : days > 1 && days < 7 ? start.toLocaleDateString('en', { weekday: 'long' })
     : start.toLocaleDateString('en', { day: 'numeric', month: 'short', ...(start.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
   return `${day}, ${start.toLocaleTimeString(language, { timeStyle: 'short' }).replace(/\s/g, '\u00a0')}`;   // "6:23 AM" stays on one line
+}
+
+/** These lists of cleans as one, each clean once, newest first. */
+export function mergeCleans(...lists: VacuumRecord[][]): VacuumRecord[] {
+  return [...new Map(lists.flat().map((r) => [r.startedAt, r])).values()].sort((a, b) => b.startedAt - a.startedAt);
 }
 
 /** "36 cleans in all: 11 h 23 min, 5,594 sq ft". */

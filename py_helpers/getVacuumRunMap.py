@@ -4,19 +4,18 @@
 # expire; the link itself is never printed: it opens a plan of the home without a login.
 import base64
 import logging
+import time
 from urllib.parse import urljoin
 
 import requests
 
-from getVacuumRecords import TIME_LIMIT, fetch, time_limit
-from getVacuumStatus import _whole
+from getVacuumRecords import TIME_LIMIT, older, started, time_limit
 from wyze_auth import run, fail, cli, find_vacuum_mac
 
 # urllib3 puts the whole link in its warnings (about a malformed header, say), and the plugin
 # shows the helper's warnings in its log.
 logging.getLogger("urllib3").setLevel(logging.CRITICAL)
 
-LOOK_BACK = 20   # newer cleans may have been added since the page's list was read
 MAX_BYTES = 4_000_000   # those seen are about 45 kB
 PICTURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")   # PNG (all those seen) and JPEG
 
@@ -47,13 +46,14 @@ def download(link):
 def main(args):
     if len(args) != 2 or not args[1].isdigit():
         fail("USAGE: getVacuumRunMap.py robovac_nickname started")
-    nickname, started = args[0], int(args[1])
+    nickname, start = args[0], int(args[1])
 
     def body(client):
         device_mac = find_vacuum_mac(client, nickname)
         with time_limit(TIME_LIMIT):
-            records = fetch(client.vacuums, device_mac, LOOK_BACK) or []
-            record = next((r for r in records if _whole(r.get("timeBegin")) == started), None)
+            # A day on, in case Wyze goes by when a clean ended.
+            records = older(client.vacuums, device_mac, 20, min(start + 86_400, int(time.time()) + 60)) or []
+            record = next((r for r in records if started(r) == start), None)
             picture = download(record.get("map_img_big_url")) if record else None
         if picture is None:
             fail("Wyze gave no map picture of this clean")

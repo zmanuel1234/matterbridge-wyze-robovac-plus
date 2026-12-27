@@ -111,9 +111,11 @@ class RecordsVenus(VenusServiceClient):
 
 
 BASE._venus_client = lambda self: RecordsVenus(token="t")
-got = getVacuumRecords.fetch(FakeVacuums(), "m", 5)
+got = getVacuumRecords.records_of(getVacuumRecords.ask(FakeVacuums(), "m", 5))
 need([r["cleanSize"] for r in got] == [2880], f"cleaning records read as {got!r}")
 need((asked.get("did"), asked.get("count")) == ("m", 5) and abs(asked.get("last_time", 0) / 1000 - time.time()) < 60, f"cleaning records asked with {asked!r}")
+getVacuumRecords.older(FakeVacuums(), "m", 5, 1767200401)
+need((asked.get("count"), asked.get("last_time")) == (6, 1767200401000), f"older cleaning records asked with {asked!r}")
 
 version = getattr(getattr(wyze_sdk, "version", None), "__version__", "?")
 if problems:
