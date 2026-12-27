@@ -297,6 +297,23 @@ test('status page: recent cleans, read once at startup and after each clean, a f
   await loop;
   p.stopping = false;
   assert.equal(asked() - before, 2);
+
+  // A clean with the very same time and area as the last one is due as well.
+  Object.assign(p, { recordsTries: 0, commandGraceUntil: 0 });
+  await poll({ mode: 'SWEEPING', charging: false });
+  await poll({ mode: 'IDLE', charging: true });
+  assert.equal(p.recordsTries, 3);
+
+  // Still due when the next clean starts: not asked for until that one is over, too.
+  W.set({ mode: 'SWEEPING', charging: false });
+  const during = asked();
+  const loop2 = p.startStatusLoop();
+  await sleep(1500);
+  p.stopping = true;
+  p.pokeStatusLoop = true;
+  await loop2;
+  p.stopping = false;
+  assert.equal(asked(), during);
   await poll({ mode: 'IDLE', battery: 90, charging: true });
 });
 
