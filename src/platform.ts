@@ -920,7 +920,8 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
 
   // "filter,12,150;side_brush,12,200": hours used and hours it lasts. Undefined if none is usable.
   private partsFrom(text : string) : VacuumPart[] | undefined {
-    const names : Record<string, string> = { filter: 'Filter', side_brush: 'Side brush', main_brush: 'Main brush' };
+    // Named as in the Wyze app (Settings, Accessories).
+    const names : Record<string, string> = { filter: 'HEPA filter', side_brush: 'Edge brush', main_brush: 'Main brush' };
     const parts = text.split(';').flatMap((part) => {
       const [id = '', used = '', lasts = ''] = part.split(',');
       const name = Object.hasOwn(names, id) ? names[id] : undefined;

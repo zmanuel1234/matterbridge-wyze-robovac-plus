@@ -191,12 +191,12 @@ test('status page: hours left on the parts, and none made up when Wyze reports n
   const page = () => p.onFetch('GET', 'vacuum');
   assert.deepEqual((await page()).parts, []);
   await poll({ mode: 'IDLE', battery: 90, charging: true, parts: { filter: 12, side_brush: 205 } });
-  const parts = [{ name: 'Filter', hoursLeft: 138, lasts: 150 }, { name: 'Side brush', hoursLeft: 0, lasts: 200 }];
+  const parts = [{ name: 'HEPA filter', hoursLeft: 138, lasts: 150 }, { name: 'Edge brush', hoursLeft: 0, lasts: 200 }];
   assert.deepEqual((await page()).parts, parts);
   await poll({ parts: {} });
   assert.deepEqual((await page()).parts, parts, 'an answer without them keeps the last ones');
   await poll({ parts: { filter: 'x', main_brush: -1, side_brush: 0 } });
-  assert.deepEqual((await page()).parts, [{ name: 'Side brush', hoursLeft: 200, lasts: 200 }]);
+  assert.deepEqual((await page()).parts, [{ name: 'Edge brush', hoursLeft: 200, lasts: 200 }]);
 });
 
 test("status page: the running clean's time and area, never the last clean's", async () => {
