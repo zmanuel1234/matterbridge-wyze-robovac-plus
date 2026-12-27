@@ -213,6 +213,73 @@ test("status page: the running clean's time and area, never the last clean's", a
   await poll({ mode: 'IDLE', battery: 90, charging: true });
 });
 
+test("status page: the last clean's figures stay out when cleans follow each other or Wyze was lost", async () => {
+  const clean = async (state) => { await poll(state); return (await p.onFetch('GET', 'vacuum')).clean; };
+  const forget = () => Object.assign(p, { lastFigures: [], figuresBefore: [], figureIsNew: [], wasReturning: false });
+  const A = { minutes: 48, squareMetres: 57.6 };
+  const startA = async () => {
+    await poll({ mode: 'IDLE', battery: 90, charging: true, clean_time: 3, clean_size: 300, online: true });
+    assert.deepEqual(await clean({ mode: 'SWEEPING', charging: false, clean_time: 48, clean_size: 5760 }), A);
+  };
+  // Another clean started in the Wyze app on the way back, never seen on the dock.
+  await startA();
+  assert.deepEqual(await clean({ mode: 'RETURNING_TO_CHARGE' }), A);
+  assert.equal(await clean({ mode: 'SWEEPING' }), null);
+  assert.deepEqual(await clean({ clean_time: 0 }), { minutes: 0, squareMetres: null }, 'only the figure that is new');
+  assert.deepEqual(await clean({ clean_time: 1, clean_size: 90 }), { minutes: 1, squareMetres: 0.9 });
+  // Offline during one clean, back during the next.
+  await startA();
+  await poll({ online: false, online_since: 1762149619 });
+  assert.equal(await clean({ online: true }), null);
+  // Wyze not answering for a while.
+  await startA();
+  W.set({ info_error: true });
+  for (let i = 0; i < 3; i++) await poll();
+  assert.deepEqual([(await p.onFetch('GET', 'vacuum')).state, await clean()], ['unreachable', null]);
+  assert.equal(await clean({ info_error: false }), null);
+  // An answer without figures just after the start.
+  await poll({ mode: 'IDLE', charging: true });
+  assert.equal(await clean({ mode: 'SWEEPING', charging: false, clean_time: null, clean_size: null }), null);
+  assert.equal(await clean({ clean_time: 48, clean_size: 5760 }), null);
+  // The plugin restarted during a clean.
+  forget();
+  assert.equal(await clean(), null);
+  assert.deepEqual(await clean({ clean_time: 49, clean_size: 5800 }), { minutes: 49, squareMetres: 58 });
+  // Recharging during a run, then on: still the same clean.
+  assert.equal(await clean({ mode: 'DOCKED_NOT_COMPLETE', battery: 30, charging: true }), null, 'not while charging');
+  assert.deepEqual(await clean({ mode: 'SWEEPING', charging: false }), { minutes: 49, squareMetres: 58 });
+  // A new run started from Home while the last one is paused.
+  await poll({ mode: 'PAUSE' });
+  p.newRoomsSelected = true;
+  await p.doSweeping();
+  assert.equal(await clean({ mode: 'SWEEPING' }), null);
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
+});
+
+test('status page: names the room of a one-room run, also after a pause, and none of several', async () => {
+  const rooms = async () => (await p.onFetch('GET', 'vacuum')).floors.flatMap((f) => f.rooms.filter((r) => r.current).map((r) => r.name));
+  p.commandGraceUntil = 0;
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
+  await dev.commandHandler.executeHandler('selectAreas', { request: { newAreas: [3] } });
+  await p.doSweeping();
+  await poll({ mode: 'SWEEPING', charging: false });
+  assert.deepEqual(await rooms(), ['Living Room']);
+  await poll({ mode: 'PAUSE' });
+  await p.doSweeping(undefined, undefined, true);
+  await poll({ mode: 'SWEEPING' });
+  assert.deepEqual(await rooms(), ['Living Room']);
+  p.commandGraceUntil = 0;
+  await poll({ mode: 'IDLE', charging: true });
+  assert.deepEqual(await rooms(), []);
+  await dev.commandHandler.executeHandler('selectAreas', { request: { newAreas: [2, 3] } });
+  await p.doSweeping();
+  await poll({ mode: 'SWEEPING', charging: false });
+  assert.deepEqual(await rooms(), []);
+  p.commandGraceUntil = 0;
+  await dev.setAttribute('ServiceArea', 'selectedAreas', [], log);
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
+});
+
 test('start cleaning one room, including a name with ":"', async () => {
   await poll({ mode: 'IDLE', battery: 90, charging: true });
   W.clearEvents();

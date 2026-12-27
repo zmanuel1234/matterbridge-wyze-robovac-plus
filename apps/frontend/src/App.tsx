@@ -10,7 +10,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { VacuumClean, VacuumPart, VacuumReady, VacuumStatus } from '../../../src/vacuumStatus.js';
-import { createAppTheme, DARK_QUERY, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
+import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
 import { agoText, areaText, faultText, lastKnown, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
@@ -207,8 +207,6 @@ function Rooms({ status }: { status: VacuumReady }) {
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 44, px: 1.75, py: 1, borderRadius: 2.5, overflowWrap: 'anywhere',
                   ...(now ? { gridColumn: '1 / -1', order: -1, bgcolor: ROOM_NOW, color: '#fff', fontWeight: 600 } : { bgcolor: 'action.hover' }),
                   ...(room.selected && !now ? { boxShadow: (t) => `inset 0 0 0 1.5px ${t.palette.primary.main}` } : {}),
-                  // The rooms this clean leaves out step back.
-                  ...(inRun && !now && !room.selected ? { color: 'text.secondary' } : {}),
                 }}>
                   <span>
                     {room.name}
@@ -289,7 +287,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState<boolean>(() => window.matchMedia(DARK_QUERY).matches);
   // 'auto': inside Matterbridge's dialog, Matterbridge's own theme (dark unless changed there), else the OS or browser.
   const mode: ThemeMode = preference === 'auto' ? ((embedded ? matterbridgeMode() : undefined) ?? (systemDark ? 'dark' : 'light')) : preference;
-  const theme = useMemo(() => createAppTheme(mode), [mode]);
+  const theme = useMemo(() => createAppTheme(mode, dialogShowsThrough(preference)), [mode, preference]);
   const [status, setStatus] = useState<VacuumStatus | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   // Matterbridge (3.11.2 and later) answers 401 to a page opened in a tab of its own while nobody is signed in to its UI.

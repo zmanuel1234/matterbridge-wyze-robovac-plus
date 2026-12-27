@@ -12,9 +12,10 @@ export const DARK_QUERY = '(prefers-color-scheme: dark)';
  * Creates the MUI theme for the status page.
  *
  * @param {ThemeMode} mode - The palette mode (`light` or `dark`).
+ * @param {boolean} seeThrough - No background of its own (see dialogShowsThrough).
  * @returns {Theme} The MUI theme for the given mode.
  */
-export function createAppTheme(mode: ThemeMode): Theme {
+export function createAppTheme(mode: ThemeMode, seeThrough = false): Theme {
   return createTheme({
     palette: {
       mode,
@@ -25,8 +26,7 @@ export function createAppTheme(mode: ThemeMode): Theme {
       success: { main: mode === 'dark' ? '#5ccf9a' : '#1c7f50' },
       warning: { main: mode === 'dark' ? '#f2b84b' : '#8f5600' },
       error: { main: mode === 'dark' ? '#ff8a80' : '#c62828' },
-      // Inside Matterbridge's dialog the dialog's own colour shows through, so the page doesn't look like a second box.
-      background: { default: embedded ? 'transparent' : mode === 'dark' ? '#16191c' : '#f7f9f9' },
+      background: { default: seeThrough ? 'transparent' : mode === 'dark' ? '#16191c' : '#f7f9f9' },
     },
   });
 }
@@ -47,5 +47,22 @@ export function matterbridgeMode(): ThemeMode | undefined {
     return t === 'auto' ? undefined : t === 'dark' ? 'dark' : 'light';
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Whether the dialog's own colour can show through, so the page doesn't look like a box in a box:
+ * only while the page follows a Matterbridge theme whose dialog suits its text. Not with a theme
+ * chosen on the page, nor with Matterbridge's grey "classic" one.
+ *
+ * @param {ThemePreference} preference - The theme chosen on the page.
+ * @returns {boolean} True for a page without a background of its own.
+ */
+export function dialogShowsThrough(preference: ThemePreference): boolean {
+  if (!embedded || preference !== 'auto') return false;
+  try {
+    return ['dark', 'light'].includes(localStorage.getItem('mbf-frontend-theme') ?? 'dark');
+  } catch {
+    return false;
   }
 }

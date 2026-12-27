@@ -60,11 +60,11 @@ Then install the Python part (see Requirements) and fill in the settings.
 
 Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's row and in the vacuum's row of the device list. It opens the plugin's page in a dialog (double-click: in a new tab). The page shows what Home sees, from the plugin's memory (no extra Wyze calls):
 
-- the state (Cleaning, Paused, Returning to dock, Charging, Docked, Stopped, Problem, Offline or Wyze not answering) with the battery level as a ring, the room being cleaned when it is known, the suction level, and when Wyze last answered a status check;
+- the state (Cleaning, Paused, Returning to dock, Charging, Docked, Stopped, Problem, Offline or Wyze not answering) with the battery level as a ring, the room when a clean started from Home has just one (Wyze doesn't say which of several rooms the vacuum is in), the suction level, and when Wyze last answered a status check;
 - what is wrong, if anything, in words (and Wyze's own fault name);
-- during a clean, its time and area so far, as Wyze reports them (square feet when the browser's language is set to the US, square metres elsewhere). Wyze keeps the last clean's figures until the new ones arrive, so they appear a little after the start;
+- during a clean, its time and area so far, as Wyze reports them (square feet when the browser's language is set to the US, square metres elsewhere). Wyze keeps the last clean's figures until the new ones arrive, so they appear a little after the start (also after the plugin restarts during a clean);
 - the parts that wear out: the hours left on the filter, side brush and main brush, marked when 10 % or less is left. Wyze counts the hours; how long each part lasts (150, 200 and 300 hours) comes from wyze-sdk. Reset a part in the Wyze app after replacing it;
-- the rooms by floor, with a tick on the ones chosen in Home and the room being cleaned marked.
+- the rooms by floor, with a tick on the ones chosen in Home and that one room marked while it is cleaned.
 
 Inside Matterbridge's dialog it follows Matterbridge's theme (dark unless changed there); in a tab of its own, the OS or browser setting. The button at the top right switches it to light, dark or back to automatic.
 

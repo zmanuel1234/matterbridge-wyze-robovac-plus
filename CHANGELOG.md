@@ -4,7 +4,7 @@
 
 A new layout for the status page, with the parts to replace and the current clean.
 
-- The page leads with the state in large text and the battery as a ring, with the room being cleaned when it is known. On the dock the parts come next; during a clean, the rooms. On a wide window it uses two columns.
+- The page leads with the state in large text and the battery as a ring, with the room when a clean started from Home has just one. On the dock the parts come next; during a clean, the rooms. On a wide window it uses two columns.
 - New: hours left on the filter, side brush and main brush, marked when they are due soon.
 - New: the time and area of the clean so far. Wyze keeps reporting the last clean's figures until a new clean has its own, so those are left out.
 - The build details are behind the version at the bottom. The run mode is shown only when it adds something ("Clean Kitchen").

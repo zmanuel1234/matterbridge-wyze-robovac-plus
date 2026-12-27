@@ -15,7 +15,7 @@ export interface VacuumRoom {
   name: string;
   /** Picked in Home for the next (or current) run. */
   selected: boolean;
-  /** Being cleaned now. */
+  /** The only room of the run started from Home. Never set for a run of several rooms: Wyze doesn't say which one it is in. */
   current: boolean;
 }
 
