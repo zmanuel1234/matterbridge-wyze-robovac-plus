@@ -4,11 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
-  runMode: 'Dock', suction: 'Quiet', floors: [], clean: null, parts: [] };
+  runMode: 'Dock', suction: 'Quiet', floors: [], clean: null, parts: [], records: [] };
 const FLOOR = { name: 'Main', rooms: [{ name: 'Kitchen', selected: false, current: true }, { name: 'Den', selected: false, current: false }] };
 
 test('every state has its words', () => {
@@ -46,6 +46,24 @@ test("a clean's time and area, the area in the units of the browser's language",
   assert.equal(areaText(28.8, 'en-US'), '310 sq ft');
   assert.equal(areaText(28.8, 'en-GB'), '29 m²');
   assert.equal(areaText(1.45, 'ro'), '1.4 m²');
+});
+
+test('recent cleans: listed except while the vacuum is out', () => {
+  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1 }];
+  const shown = (Object.keys(STATUS) as VacuumState[]).filter((state) => recordsShown({ state, records }).length > 0);
+  assert.deepEqual(shown.sort(), ['charging', 'docked', 'offline', 'stopped', 'unknown', 'unreachable']);
+});
+
+test('when a clean started: by calendar day, not by hours', () => {
+  const at = (...a: [number, number, number, number, number]) => new Date(...a).getTime();
+  const now = at(2026, 11, 27, 0, 30);
+  assert.equal(whenText(at(2026, 11, 27, 0, 5), now, 'en-GB'), 'Today, 00:05');
+  assert.equal(whenText(at(2026, 11, 26, 23, 50), now, 'en-GB'), 'Yesterday, 23:50');
+  assert.equal(whenText(at(2026, 11, 21, 10, 0), now, 'en-GB'), 'Monday, 10:00');
+  assert.equal(whenText(at(2026, 11, 20, 10, 0), now, 'en-GB'), 'Dec 20, 10:00');
+  assert.equal(whenText(at(2025, 11, 27, 10, 0), now, 'en-GB'), 'Dec 27, 2025, 10:00');
+  assert.match(whenText(at(2026, 11, 5, 21, 1), now, 'en-US'), /^Dec 5, 9:01.PM$/);
+  assert.equal(areaText(0, 'en-GB'), '0 m²');
 });
 
 test('the version, and its build details apart', () => {

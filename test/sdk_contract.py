@@ -10,6 +10,7 @@ import inspect
 import os
 import re
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "py_helpers"))
@@ -94,6 +95,25 @@ vacuum, raw = getVacuumStatus.info_and_raw(FakeVacuums(), "m")
 got = (getVacuumStatus._parts(vacuum), getVacuumStatus._clean_figure(raw, "clean_time", "cleanTime"),
        getVacuumStatus._clean_figure(raw, "clean_size", "cleanSize"))
 need(got == ("filter,12,150;side_brush,20,200;main_brush,30,300", "8", "960"), f"parts, clean time and clean size read as {got!r}")
+
+# The cleaning history: the request the helper makes, through wyze-sdk's real client.
+from wyze_sdk.service.venus_service import VenusServiceClient  # noqa: E402
+
+import getVacuumRecords  # noqa: E402
+
+asked = {}
+
+
+class RecordsVenus(VenusServiceClient):
+    def api_call(self, api_method, **kwargs):
+        asked.update(kwargs["params"], path=api_method)
+        return SimpleNamespace(data={"data": {"data": [{"timeBegin": 1767200400, "cleanTime": 24, "cleanSize": 2880}]}})
+
+
+BASE._venus_client = lambda self: RecordsVenus(token="t")
+got = getVacuumRecords.fetch(FakeVacuums(), "m", 5)
+need([r["cleanSize"] for r in got] == [2880], f"cleaning records read as {got!r}")
+need((asked.get("did"), asked.get("count")) == ("m", 5) and abs(asked.get("last_time", 0) / 1000 - time.time()) < 60, f"cleaning records asked with {asked!r}")
 
 version = getattr(getattr(wyze_sdk, "version", None), "__version__", "?")
 if problems:

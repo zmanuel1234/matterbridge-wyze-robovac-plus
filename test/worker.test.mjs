@@ -26,6 +26,22 @@ test('status with parts and the clean\'s time and area; unusable figures are lef
   W.set({ parts: null, clean_time: null, clean_size: null });
 });
 
+test('recent cleans: only as many as asked, newest first; a slow or odd answer is given up quickly', async () => {
+  process.env.WYZE_RECORDS_TIME_LIMIT = '1';
+  const w = worker();
+  const ask = () => w.request('getVacuumRecords', [NICK, '2']);
+  W.set({ records: [1, 3, 2].map((t) => ({ timeBegin: t, cleanTime: t, cleanSize: 100 })) });
+  assert.deepEqual(await ask(), { ok: true, stdout: '3:3:100\n2:2:100\n', stderr: '' });
+  W.set({ records_hold: 8 });
+  const began = Date.now();
+  assert.match((await ask()).stderr, /no answer within 1 s/);
+  assert.ok(Date.now() - began < 5000);
+  W.set({ records_hold: 0, records: null });
+  assert.match((await ask()).stderr, /no cleaning history/);
+  assert.equal((await w.request('getVacuumStatus', [NICK])).ok, true, 'the helper goes on');
+  delete process.env.WYZE_RECORDS_TIME_LIMIT;
+});
+
 test('status, refused command, unknown command, usage error', async () => {
   const w = worker();
   assert.deepEqual(await w.request('getVacuumStatus', [NICK]), { ok: true, stdout: 'VacuumMode.IDLE:90:True:None:None:None::None:::\n', stderr: '' });

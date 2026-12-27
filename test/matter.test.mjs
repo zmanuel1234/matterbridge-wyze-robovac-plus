@@ -23,7 +23,7 @@ const CLEAN = { 1: 'Standard', 3: 'Quiet', 4: 'Strong' };
 const RVC_CLEAN_MODE = 0x55;
 const SERVICE_AREA = 0x150;
 const lines = [];
-let server, p, dev, log, cfg;
+let server, p, dev, log, cfg, mbForTests;
 
 const op = () => dev.state.rvcOperationalState.operationalState;
 const runMode = () => dev.state.rvcRunMode.currentMode;
@@ -66,6 +66,7 @@ before(async () => {
     username: 'me', password: 'pw', key_id: 'k', api_key: 'a', totpKey: '', busyStatusCheckRefreshInterval: 45,
     idleStatusCheck1RefreshInterval: 300, idleStatusCheck2RefreshInterval: 60, pythonPath: PYTHON, tokenFile: W.tokenFile,
     path2py_stubs: '/nonexistent', debugLevel: 1 };   // old settings: must be ignored
+  mbForTests = mb;
   p = initializePlugin(mb, log, cfg);
   p.registerDevice = async (d) => { dev = d; await server.add(d); };
   p.ready = Promise.resolve();
@@ -121,7 +122,7 @@ test('a Wyze fault shows as a Home error, but not once docked', async () => {
 test('status page: GET api/vacuum shows what Home shows; nothing else is served', async () => {
   const page = () => p.onFetch('GET', 'vacuum');
   // Exactly these fields: no setting, login detail or token can be part of the answer.
-  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'runMode', 'state', 'suction', 'version'];
+  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'records', 'runMode', 'state', 'suction', 'version'];
 
   await poll({ mode: 'SWEEPING', battery: 80, charging: false, suction: 'quiet', fault: null });
   let s = await page();
@@ -253,6 +254,113 @@ test("status page: the last clean's figures stay out when cleans follow each oth
   p.newRoomsSelected = true;
   await p.doSweeping();
   assert.equal(await clean({ mode: 'SWEEPING' }), null);
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
+});
+
+const rec = (timeBegin, cleanTime, cleanSize) => ({ timeBegin, cleanTime, cleanSize, model: 'secret' });
+const records = async () => (await p.onFetch('GET', 'vacuum')).records.map((r) => r.startedAt / 1000);
+const DOCKED = { mode: 'IDLE', battery: 100, charging: true };
+const OUT = { mode: 'SWEEPING', battery: 80, charging: false };
+// As after a start of the plugin.
+const RECORDS_AT_START = { records: undefined, recordsTries: 3, recordsOwed: 0, recordsUpTo: undefined, lastRecordsRead: 0,
+  lastFigures: [], figuresBefore: [], figureIsNew: [], wasRunning: false, wasReturning: false };
+// What the status loop does at each check; how many times it asked for the cleans.
+async function rounds(n, state) {
+  p.commandGraceUntil = 0;
+  if (state) W.set(state);
+  const before = W.events().filter((e) => e === 'records').length;
+  for (let i = 0; i < n; i++) {
+    await p.getStatus();
+    if (p.recordsDue()) await p.refreshRecords();
+  }
+  return W.events().filter((e) => e === 'records').length - before;
+}
+
+test('recent cleans: a fresh plugin asks at its first check, once if the last clean is listed', async () => {
+  const fresh = initializePlugin(mbForTests, log, cfg);
+  await fresh.onShutdown('test');   // before the check: left open, a failure would never end the run
+  assert.deepEqual([fresh.records, fresh.recordsTries], [undefined, 3]);
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(4, { ...DOCKED, clean_time: 24, clean_size: 2880, records: [rec(100, 1, null), rec(200, 24, 2880), rec(0, 9, 9), rec('x', 9, 9)] }), 1);
+  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8 }, { startedAt: 100000, minutes: 1, squareMetres: null }]);
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(4, { records: [] }), 1, 'none yet is an answer too');
+  assert.deepEqual(await records(), []);
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(1, { ...OUT, records: [rec(200, 24, 2880)] }), 1, 'also when it starts during a clean');
+  // Started just after a clean Wyze doesn't list yet.
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(1, { ...DOCKED, clean_time: 7, clean_size: 700 }), 1);
+  assert.equal(await rounds(3, { records: [rec(200, 24, 2880), rec(300, 7, 700)] }), 1);
+  assert.deepEqual(await records(), [300, 200]);
+});
+
+test('recent cleans: read after each clean, wherever it ends, until all are listed; three times at most', async () => {
+  assert.equal(await rounds(3, OUT), 0, 'not during it');
+  assert.equal(await rounds(1, DOCKED), 1, 'due once back, also with the figures of the one before');
+  assert.equal(await rounds(1), 1, 'not listed yet');
+  W.set({ records: [rec(300, 7, 700), rec(400, 7, 700)] });
+  assert.equal(await rounds(3), 1);
+  assert.deepEqual(await records(), [400, 300]);
+  // Never listed.
+  await rounds(1, OUT);
+  assert.equal(await rounds(6, DOCKED), 3);
+  // Still due when the next clean starts: waits until that one is over.
+  await rounds(1, OUT);
+  assert.equal(await rounds(1, DOCKED), 1);
+  assert.equal(await rounds(2, OUT), 0);
+  assert.equal(await rounds(6, DOCKED), 3);
+  // One that came and went between two checks.
+  assert.equal(await rounds(2, { clean_time: 2, clean_size: 100, records: [rec(400, 7, 700), rec(500, 2, 100)] }), 1);
+  // Two in a row without docking; the second is listed later.
+  await rounds(1, OUT);
+  await rounds(1, { mode: 'RETURNING_TO_CHARGE' });
+  await rounds(1, OUT);
+  assert.equal(await rounds(1, { ...DOCKED, records: [rec(500, 2, 100), rec(600, 3, 300)] }), 1);
+  assert.equal(await rounds(3, { records: [rec(500, 2, 100), rec(600, 3, 300), rec(700, 4, 400)] }), 1);
+  assert.deepEqual(await records(), [700, 600, 500]);
+  // Stopped away from the dock.
+  await rounds(1, OUT);
+  assert.equal(await rounds(2, { mode: 'IDLE', charging: false, status: 'STANDBY', records: [rec(700, 4, 400), rec(800, 5, 500)] }), 1);
+  await rounds(1, { ...DOCKED, status: null });
+  // Figures that come and go are no clean.
+  assert.equal(await rounds(1, { clean_size: null }) + await rounds(1, { clean_size: 100 }) + await rounds(1, { clean_time: null }) + await rounds(1, { clean_time: 2 }), 0);
+});
+
+test('recent cleans: trouble with them keeps the old list and touches nothing else', async () => {
+  const old = await records();
+  for (const trouble of [{ records_error: true }, { records: null }]) {
+    await rounds(1, OUT);
+    assert.equal(await rounds(5, { ...DOCKED, ...trouble }), 3);
+    assert.deepEqual(await records(), old, JSON.stringify(trouble));
+    assert.deepEqual([op(), p.statusFailures], [S.Docked, 0]);
+    W.set({ records_error: false });
+  }
+  // Not readable at startup: tried again after an hour.
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(6), 3);
+  p.lastRecordsRead -= 61 * 60_000;
+  W.set({ records: [rec(900, 2, 100)] });
+  assert.equal(await rounds(3), 1);
+  assert.deepEqual(await records(), [900]);
+  // Wyze not answering at all: not asked, and no tries used up.
+  Object.assign(p, RECORDS_AT_START);
+  assert.equal(await rounds(2, { info_error: true }), 0);
+  assert.equal(await rounds(2, { info_error: false }), 1);
+});
+
+test('recent cleans: the status loop reads them', async () => {
+  Object.assign(p, RECORDS_AT_START);
+  W.set({ records: [rec(1000, 2, 100)] });
+  delete p.startStatusLoop;
+  p.stopping = false;
+  const loop = p.startStatusLoop();
+  await sleep(1500);
+  p.stopping = true;
+  p.pokeStatusLoop = true;
+  await loop;
+  p.stopping = false;
+  assert.deepEqual(await records(), [1000]);
   await poll({ mode: 'IDLE', battery: 90, charging: true });
 });
 
