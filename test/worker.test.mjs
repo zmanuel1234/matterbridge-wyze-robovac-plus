@@ -1,4 +1,6 @@
 // The long-running Python helper (src/pyWorker.ts + py_helpers/wyze_worker.py) against the fake Wyze cloud.
+import { inflateSync } from 'node:zlib';
+import { pack, wyzeMap } from './wyze-map.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
@@ -40,6 +42,51 @@ test('recent cleans: only as many as asked, newest first; a slow or odd answer i
   assert.match((await ask()).stderr, /no cleaning history/);
   assert.equal((await w.request('getVacuumStatus', [NICK])).ok, true, 'the helper goes on');
   delete process.env.WYZE_RECORDS_TIME_LIMIT;
+});
+
+test('live map: the floor as a picture, its names, dock and path, y downwards; anything else is an error', async () => {
+  const w = worker();
+  const ask = async (live_map) => {
+    W.set({ live_map });
+    return w.request('getVacuumLiveMap', [NICK]);
+  };
+  const r = await ask(wyzeMap({ clean: 77, uploaded: 1234, path: [[0.5, 0.5, 0], [1, 1.25, 1]] }));
+  assert.equal(r.ok, true, r.stderr);
+  const { picture, ...map } = JSON.parse(r.stdout);
+  assert.deepEqual(map, { left: 0, top: -2.05, width: 4, height: 2.05, rooms: [['Kitchen', 1, -1], ['Den', 3, -1]], dock: [0.5, -0.5],
+    clean: 77, path: [[0.5, -0.5, 0], [1, -1.25, 1]], pose: 2, place: [1, -1.25], uploaded: 1234 });
+  const png = Buffer.from(picture, 'base64');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [80, 41]);
+  const data = png.indexOf('IDAT');
+  const rows = inflateSync(png.subarray(data + 4, data + 4 + png.readUInt32BE(data - 4)));
+  const at = (row, column) => rows[row * 81 + 1 + column];
+  assert.deepEqual([at(0, 0), at(20, 5), at(2, 77), at(38, 77)], [3, 1, 2, 1], 'wall, floor, the unexplored corner on top');
+  const colours = png.subarray(png.indexOf('tRNS') + 4);
+  assert.deepEqual([...colours.subarray(0, 4)], [0, 255, 255, 255], 'outside is see-through');
+  const plain = JSON.parse((await ask(wyzeMap())).stdout);
+  assert.deepEqual([plain.path, plain.place, plain.pose], [[], null, 0]);
+
+  const wrong = [null, '', 'nonsense', pack(Buffer.from('nonsense')), pack(Buffer.alloc(6_100_000)), wyzeMap({ grid: Buffer.alloc(9) }), wyzeMap({ grid: Buffer.alloc(104 * 90) }), wyzeMap({ grid: Buffer.alloc(5000, 11), across: 5000, down: 1 }), 7, {}];
+  for (const live_map of wrong) {
+    const bad = await ask(live_map);
+    assert.equal(bad.ok, false);
+    assert.match(bad.stderr, /no current map|can't be read/);
+  }
+});
+
+test('position: in metres, y downwards; "none" when Wyze gives none', async () => {
+  const w = worker();
+  const ask = async (position) => {
+    W.set({ position });
+    return (await w.request('getVacuumPosition', [NICK])).stdout.trim();
+  };
+  const here = { x: 1.23456, y: 0.5, task_id: 77, pose_id: 9, is_show: 1 };
+  assert.equal(await ask([here]), '1.23:-0.5:9:77:1');
+  assert.equal(await ask([{ ...here, y: -2, is_show: 0 }]), '1.23:2.0:9:77:0');
+  assert.equal(await ask([{ ...here, y: 0 }]), '1.23:0.0:9:77:1');
+  for (const none of [null, [], [null], 'x', [{ ...here, x: null }], [{ ...here, x: 1e9 }], [{ ...here, pose_id: undefined }]]) {
+    assert.equal(await ask(none), 'none', JSON.stringify(none));
+  }
 });
 
 test('map of a past clean: a picture only, not too large, over https, and its link is never shown', async () => {

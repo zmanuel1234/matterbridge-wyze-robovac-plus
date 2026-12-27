@@ -1,6 +1,6 @@
 // What the page shows for a status from the plugin (GET api/vacuum): plain functions, no React,
 // so they are tested with the plugin's tests (test/page-view.test.ts).
-import type { VacuumPart, VacuumReady, VacuumRecord, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
+import type { LiveMap, VacuumPart, VacuumReady, VacuumRecord, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
 
 /** The status in words, the largest text on the page. */
 export const STATUS: Record<VacuumState, string> = {
@@ -24,6 +24,40 @@ export function lastKnown(state: VacuumState): boolean {
 /** Out on a clean, or stuck on one: the rooms come first and the recent cleans make way. */
 export function isOut(state: VacuumState): boolean {
   return state === 'cleaning' || state === 'paused' || state === 'returning' || state === 'error';
+}
+
+/** What the live map shows, with room for its marks: "left top width height" in metres, and the size of a mark. */
+export function mapView(map: LiveMap): { box: [number, number, number, number]; unit: number } {
+  const points = [...map.path.flat(), ...(map.vacuum ? [map.vacuum.at] : []), ...(map.dock ? [map.dock] : [])];
+  let [left, top, right, bottom] = [map.left, map.top, map.left + map.width, map.top + map.height];
+  const far = Math.max(map.width, map.height);
+  for (const [x, y] of points) {   // the vacuum may be where the map isn't drawn yet
+    if (x < map.left - far || x > map.left + map.width + far || y < map.top - far || y > map.top + map.height + far) continue;   // can't be right
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  const unit = Math.max(right - left, bottom - top) / 100;
+  return { box: [left - 3 * unit, top - 3 * unit, right - left + 6 * unit, bottom - top + 6 * unit], unit };
+}
+
+/** Whether a place on the live map is too old to be where the vacuum is now. "age": ms since Wyze gave it, if known. */
+export function placeIsOld(age: number | null): boolean {
+  return age === null || age > 30_000;
+}
+
+/** The lines under the live map. "age" as in placeIsOld; ignored while Wyze gives no place. */
+export function mapNote(map: LiveMap, age: number | null): string {
+  const dock = map.dock ? ' Green: its dock.' : '';
+  if (map.vacuum === null) return `Wyze hasn't said yet where the vacuum is.${dock}`;
+  if (placeIsOld(age)) return `Grey: where the vacuum was last seen${age === null ? '' : `, ${agoText(0, age)}`}.${dock}`;
+  return `Orange: the vacuum.${dock} ${map.path.length > 0 ? 'White: its path while this page is open, plus what Wyze already had.' : 'Its path is drawn while this page is open.'}`;
+}
+
+/** A room's name short enough for the map. */
+export function shortName(name: string): string {
+  return name.length > 16 ? `${name.slice(0, 15).trimEnd()}…` : name;
 }
 
 /** The recent cleans the page lists: none while the vacuum is out. */

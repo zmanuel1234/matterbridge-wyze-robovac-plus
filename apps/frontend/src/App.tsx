@@ -1,6 +1,7 @@
 // The plugin's status page in Matterbridge: read-only, the vacuum's state, from
 // GET api/vacuum every few seconds while the page is visible, and GET api/run-map for the map of
-// a past clean when it is opened, and GET api/cleans for older ones when asked. Based on Luligu's
+// a past clean when it is opened, and GET api/cleans for older ones when asked;
+// during a clean, GET api/live-map every few seconds. Based on Luligu's
 // matterbridge-plugin-template frontend (header, theme button, theme handling).
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
@@ -11,9 +12,9 @@ import { Alert, Box, Button, Container, CssBaseline, IconButton, Tooltip, Typogr
 import { ThemeProvider } from '@mui/material/styles';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
+import type { LiveMap, LiveMapAnswer, OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, cleansOnPage, isOut, lastKnown, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
+import { agoText, areaText, faultText, cleansOnPage, isOut, lastKnown, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -388,9 +389,85 @@ function Rooms({ status }: { status: VacuumReady }) {
   );
 }
 
+const LIVE_MS = 3000;   // as often as the plugin reads the position
+
+/** Where the vacuum is and has been in this clean. Nothing at all if Wyze gives no map. */
+function LiveCleanMap({ now }: { now: number }) {
+  const [{ map, at }, setAnswer] = useState<{ map: LiveMap | null; at: number }>({ map: null, at: 0 });
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    let controller: AbortController | undefined;
+    // The next look only LIVE_MS after the last has been answered, and none while the page is hidden.
+    const look = async () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+      controller?.abort();
+      if (document.hidden) return;
+      const mine = new AbortController();
+      controller = mine;
+      const tooLong = window.setTimeout(() => mine.abort(), 30_000);
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}api/live-map`, { signal: mine.signal, headers: { Accept: 'application/json' } });
+        if (response.status === 401) return;
+        const answer = response.ok ? ((await response.json()) as LiveMapAnswer) : null;
+        if (stopped) return;
+        if (answer !== null) setAnswer({ map: answer.map, at: Date.now() });
+      } catch {
+        // The page says so itself when the plugin can't be reached; the vacuum's place turns old.
+      } finally {
+        window.clearTimeout(tooLong);
+      }
+      if (stopped || controller !== mine) return;   // a later look has taken over
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void look(), LIVE_MS);
+    };
+    void look();
+    const onVisibility = () => void look();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      controller?.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+  if (map === null) return null;
+  const { box, unit } = mapView(map);
+  const age = map.vacuum?.age == null ? null : map.vacuum.age + Math.max(0, now - at);
+  const old = placeIsOld(age);
+  return (
+    <Section title="Map">
+      <Box sx={{ borderRadius: 2.5, overflow: 'hidden', bgcolor: MAP_BACKGROUND, color: '#d5dde0' }}>
+        <Box component="svg" viewBox={box.join(' ')} role="img" aria-label="Live map of this clean, with the vacuum's place and path"
+          sx={{ display: 'block', width: '100%', maxHeight: '70vh', letterSpacing: 0 }}>
+          <image href={`data:image/png;base64,${map.picture}`} x={map.left} y={map.top} width={map.width} height={map.height} preserveAspectRatio="none" />
+          {map.path.map((line, i) => (
+            <polyline key={i} points={line.map((p) => p.join(',')).join(' ')} fill="none" stroke="#f0f0f0" strokeWidth={0.45 * unit} strokeLinejoin="round" strokeLinecap="round" />
+          ))}
+          {map.dock !== null && <rect x={map.dock[0] - 1.1 * unit} y={map.dock[1] - 1.1 * unit} width={2.2 * unit} height={2.2 * unit} rx={0.5 * unit} fill="#5dd39e" stroke={MAP_BACKGROUND} strokeWidth={0.4 * unit} />}
+          {map.rooms.map((room) => (
+            <text key={`${room.name} ${room.at.join()}`} x={room.at[0]} y={room.at[1]} textAnchor="middle" dominantBaseline="middle" fontSize={3.4 * unit} fontWeight={600}
+              fill="#fff" stroke={MAP_BACKGROUND} strokeWidth={0.9 * unit} strokeLinejoin="round" paintOrder="stroke">{shortName(room.name)}</text>
+          ))}
+          {map.vacuum !== null && (
+            <Box component="g" sx={{ transition: `transform ${LIVE_MS}ms linear`, '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}
+              style={{ transform: `translate(${map.vacuum.at[0]}px, ${map.vacuum.at[1]}px)` }}>
+              <circle r={1.7 * unit} fill={old ? '#9aa5aa' : '#ffb74d'} stroke={MAP_BACKGROUND} strokeWidth={0.5 * unit} />
+            </Box>
+          )}
+        </Box>
+        <Typography component="p" sx={{ px: 1.75, py: 1, fontSize: '0.875rem' }}>
+          {mapNote(map, age)}
+        </Typography>
+      </Box>
+    </Section>
+  );
+}
+
 function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
   // While it is on a run the rooms matter most; on its dock, the recent cleans and the
-  // parts. The map to come goes in the first column, after the clean's figures.
+  // parts.
   const out = isOut(status.state);
   const records = recordsShown(status);
   const parts = status.parts.length > 0 && <Parts parts={status.parts} />;
@@ -410,6 +487,7 @@ function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
           </Alert>
         )}
         {status.clean !== null && <CleanFigures clean={status.clean} />}
+        {out && <LiveCleanMap now={now} />}
         {records.length > 0 && <RecentCleans records={records} totals={status.totals} now={now} />}
       </Box>
       <Box sx={{ display: 'grid', gap: 3.5 }}>

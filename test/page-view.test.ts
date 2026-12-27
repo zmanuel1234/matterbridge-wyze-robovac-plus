@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, cleansOnPage, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, cleansOnPage, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
@@ -89,6 +89,21 @@ test('the list of cleans on the page: goes on from the older ones, without gaps'
   assert.deepEqual(at(list(9, 8, 7), list(9, 8), true, totals(9)), { starts: [9, 8, 7], more: true, mayHaveMore: false, endNote: true });
   assert.deepEqual(at(list(9, 8, 7), list(9, 8), true, null), { starts: [9, 8, 7], more: true, mayHaveMore: false, endNote: true });
   assert.deepEqual(at(list(9, 8, 7), list(9, 8), true, totals(3)), { starts: [9, 8, 7], more: true, mayHaveMore: false, endNote: false });
+});
+
+test('live map: fits the vacuum too, and says when its place is old', () => {
+  const map: Parameters<typeof mapView>[0] = { picture: '', left: 0, top: -2, width: 10, height: 2, rooms: [], dock: [0, 0], path: [], vacuum: { at: [5, -1], age: 1 } };
+  const box = (m: typeof map) => mapView(m).box.map((n) => Math.round(n * 100) / 100);
+  assert.deepEqual(box(map), [-0.3, -2.3, 10.6, 2.6]);
+  assert.deepEqual(box({ ...map, vacuum: { at: [20, -1], age: 1 } }), [-0.6, -2.6, 21.2, 3.2]);
+  assert.deepEqual(box({ ...map, vacuum: { at: [500, -1], age: 1 } }), box(map), "can't be right");
+  assert.deepEqual([0, 30_000, 30_001, null].map(placeIsOld), [false, false, true, true]);
+  assert.equal(mapNote(map, 2000), 'Orange: the vacuum. Green: its dock. Its path is drawn while this page is open.');
+  assert.match(mapNote({ ...map, path: [[[0, 0], [1, 1]]] }, 2000), / White: /);
+  assert.equal(mapNote(map, 121_000), 'Grey: where the vacuum was last seen, 2 min ago. Green: its dock.');
+  assert.equal(mapNote({ ...map, dock: null }, null), 'Grey: where the vacuum was last seen.');
+  assert.match(mapNote({ ...map, vacuum: null }, null), /hasn't said/);
+  assert.deepEqual(['Living Room', 'The really quite long name'].map(shortName), ['Living Room', 'The really quit…']);
 });
 
 test('totals of all cleans', () => {

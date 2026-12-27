@@ -118,6 +118,24 @@ getVacuumRecords.older(FakeVacuums(), "m", 5, 1767200401)
 need((asked.get("count"), asked.get("last_time")) == (6, 1767200401000), f"older cleaning records asked with {asked!r}")
 
 
+# The live map's requests, as they go out through wyze-sdk's real client.
+live = RecordsVenus(token="t")
+for method, path in (("get_current_position", "current_position"), ("get_current_map", "current_map")):
+    asked.clear()
+    getattr(live, method)(did="m")
+    need((asked.get("did"), asked.get("path")) == ("m", f"/plugin/venus/memory_map/{path}"), f"{method} asked with {asked!r}")
+
+
+# requests' errors hold the whole address; the vacuum's ID in it must not reach the log.
+import wyze_auth  # noqa: E402
+
+for text in ("500 Server Error: Internal Server Error for url: https://wyze.example/plugin/venus/memory_map/current_position?did=JA_RO2_SECRET&nonce=1",
+             "HTTPSConnectionPool(host='wyze.example', port=443): Max retries exceeded with url: /plugin/venus/get_iot_prop?did=JA_RO2_SECRET (Caused by X('y'))",
+             "404 Client Error: Not Found for url: https://wyze.example/plugin/venus/JA_RO2_SECRET/status?nonce=1"):
+    line = wyze_auth._first_line(Exception(text + "\nmore"))
+    need("SECRET" not in line and "more" not in line and "wyze.example" in line and line.endswith(("position", "status", "('y'))")), f"an error is worded {line!r}")
+
+
 # Wyze ignores the time and refuses more than 20 at once: what 20 give.
 def picky(vacuums, mac, limit, before=None):
     if limit > 20:
