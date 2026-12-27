@@ -27,6 +27,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import time
 
@@ -405,6 +406,13 @@ def get_client():
     return _reauth(stale_token=None)
 
 
+def _first_line(error):
+    """The first line of an error, without the vacuum's ID: requests puts the whole address in its messages."""
+    line = str(error).split("\n")[0]
+    line = re.sub(r"\?[^\s)'\"]*", "", line)
+    return re.sub(r"(/plugin/venus/)[^/\s]+(/(?:status|control)\b)", r"\1...\2", line)
+
+
 def run(body):
     """
     Call body(client). If Wyze rejects the access token, re-authenticate once
@@ -434,9 +442,9 @@ def run(body):
     except AuthError as e:
         fail(str(e))
     except WyzeApiError as e:
-        fail("Got an error: " + str(e).split("\n")[0])
+        fail("Got an error: " + _first_line(e))
     except Exception as e:  # network trouble etc.: one line instead of a traceback
-        fail(f"Wyze request failed: {type(e).__name__}: " + (str(e).split("\n")[0] or "no details"))
+        fail(f"Wyze request failed: {type(e).__name__}: " + (_first_line(e) or "no details"))
 
 
 def _forget_macs():

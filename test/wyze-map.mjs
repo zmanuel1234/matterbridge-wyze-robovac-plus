@@ -22,8 +22,8 @@ const message = (field, ...parts) => bytes(field, Buffer.concat(parts));
 export const pack = (raw) => deflateSync(raw).toString('base64');
 
 /** path: [[x, y, shown], ...], y growing upwards as Wyze has it. */
-export function wyzeMap({ clean = 0, uploaded = 1000, path = [], rooms = [['Kitchen', 1, 1], ['Den', 3, 1]], dock = [0.5, 0.5], grid, across = 100, down = 80 } = {}) {
-  // 5 cm cells from -1, -1: walls around 0,0 to 4,2 (y upwards), two rooms, a corner not explored.
+export function wyzeMap({ clean = 0, uploaded = 1000, path = [], rooms = [['Kitchen', 1, 1], ['Den', 3, 1]], dock = [0.5, 0.5], grid, across = 104, down = 90 } = {}) {
+  // 5 cm cells from -1, -1, the margins not alike: walls around 0,0 to 4,2 (y upwards), two rooms, a corner not explored.
   const cells = Buffer.alloc(across * down);
   for (let r = 20; r <= 60; r++) {
     for (let c = 20; c <= 99; c++) {

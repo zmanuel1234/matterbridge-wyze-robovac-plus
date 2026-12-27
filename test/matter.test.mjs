@@ -435,23 +435,69 @@ test('live map: Wyze is asked only while the page asks, during a clean, and not 
   p.liveDue = 0;
   assert.deepEqual((await live()).vacuum.at, [2, -1]);
   assert.ok(p.liveDue - Date.now() > 10_000);
+  const said = [];
+  const { myLogger } = p;
+  p.myLogger = (text) => said.push(text);
   W.set({ position_error: true });
-  p.liveDue = 0;
-  assert.deepEqual((await live()).vacuum.at, [2, -1]);
-  assert.ok(p.liveDue - Date.now() > 25_000);
+  for (const wait of [0, 25_000, 25_000]) {   // soon again after the first failure
+    p.liveDue = 0;
+    assert.deepEqual((await live()).vacuum.at, [2, -1]);
+    assert.ok(p.liveDue - Date.now() > wait && p.liveDue - Date.now() < wait + 6000, String(p.liveDue - Date.now()));
+  }
   W.set({ position_error: false, live_map: null, ...at(12, 3) });
+  for (const _ of [1, 2]) {
+    p.liveDue = p.liveMapDue = 0;
+    assert.deepEqual((await live()).vacuum.at, [3, -1], 'without a new map the old one goes on');
+    assert.ok(p.liveMapDue - Date.now() < 31_000, 'a failed map is asked for again soon');
+  }
+  p.myLogger = myLogger;
+  assert.deepEqual(said.map((s) => /the vacuum's (\w+) for/.exec(s)?.[1]), ['position', 'map'], 'each failure once');
+
+  // Wyze stops answering status checks for a while: nothing is shown, but the path is kept.
+  const { statusFailures } = p;
+  p.statusFailures = 99;
+  assert.equal(await live(), null);
+  p.statusFailures = statusFailures;
+  assert.equal((await live()).path.length, 1);
+
+  // Different requests of the page go to the helper one at a time.
+  const py = p.py;
+  let running = 0, most = 0;
+  p.py = async (...args) => {
+    most = Math.max(most, ++running);
+    try { return await py.apply(p, args); } finally { running--; }
+  };
   p.liveDue = p.liveMapDue = 0;
-  assert.deepEqual((await live()).vacuum.at, [3, -1], 'without a new map the old one goes on');
+  W.set({ live_map: wyzeMap({ clean: 77 }) });
+  p.knownCleans.set(9000, false);
+  await Promise.all([live(), p.onFetch('GET', 'cleans', { before: '9000' }), live()]);
+  p.py = py;
+  assert.equal(most, 1);
 
   // The next clean starts afresh, also right after this one.
-  W.set({ live_map: wyzeMap({ clean: 77 }), ...at(1, 1, { task_id: 78 }) });
+  W.set(at(1, 1, { task_id: 78 }));
   before = asked();
   p.liveDue = 0;
   const next = await live();
   assert.deepEqual([next.path, next.vacuum.at, since(before)], [[], [1, -1], [1, 1]]);
+
+  // And when nobody looked while it was docked in between, with no position yet; an answer
+  // still on its way from the old clean doesn't count for the new one.
+  W.set({ ...at(5, 3, { task_id: 78 }), hold: 0 });
+  p.liveDue = 0;
+  const late = live();
+  p.forgetLive();
+  await late;
+  assert.deepEqual([p.live, p.liveDue, p.liveMapDue], [undefined, 0, 0]);
+  await live();
+  assert.notEqual(p.live, undefined);
+  await rounds(1, DOCKED);
+  assert.equal(p.live, undefined);
+  W.set({ position: null });
+  await rounds(1, OUT);
+  assert.equal((await live()).vacuum, null);
   await rounds(1, DOCKED);
   assert.equal(await live(), null);
-  assert.equal(p.live, undefined);
   assert.equal(await p.onFetch('POST', 'live-map'), undefined);
 });
 

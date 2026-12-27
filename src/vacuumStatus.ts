@@ -83,8 +83,8 @@ export interface LiveMap {
   dock: MapPoint | null;
   /** The cleaned path as far as the plugin knows it, in one or more lines. */
   path: MapPoint[][];
-  /** Where the vacuum is, and when Wyze said so (ms since 1970). */
-  vacuum: { at: MapPoint; seenAt: number } | null;
+  /** Where the vacuum is, and how long ago Wyze said so (ms), if known. An age, as the browser's clock may differ from the plugin's. */
+  vacuum: { at: MapPoint; age: number | null } | null;
 }
 
 interface Common {

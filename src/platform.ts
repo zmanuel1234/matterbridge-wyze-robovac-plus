@@ -61,7 +61,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   static readonly RECORDS_SHOWN = 5;   // recent cleans on the status page
   static readonly RECORDS_MORE = 15;   // older ones for each "Show more" there
   static readonly RUN_MAPS_KEPT = 30;
-  static readonly LIVE_MS = 4_000;           // between looks at the vacuum's position, while the page is open during a clean
+  static readonly LIVE_MS = 2_000;           // between looks at the vacuum's position, while the page is open during a clean
   static readonly LIVE_STILL_MS = 15_000;    // the same while Wyze gives none (paused or stuck)
   static readonly LIVE_RETRY_MS = 30_000;    // after a failed look
   static readonly LIVE_MAP_MS = 120_000;     // between readings of the map: Wyze rarely renews it during a clean
@@ -133,7 +133,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private liveDue = 0;      // when the position is to be read again
   private liveMapDue = 0;   // the same for the map
   private liveAsked : Promise<void> | undefined;
-  private liveFailed = false;
+  private liveFailed = new Set<string>();
   private lastPageRequest : Promise<unknown> = Promise.resolve();   // see forPage
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
   private recordsUpTo : number | undefined;   // the start of the newest clean listed then
@@ -675,9 +675,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private async liveMap() : Promise<LiveMapAnswer> {
     const status = this.statusForPage();
     if( !status.ready || !['cleaning', 'paused', 'returning', 'error'].includes(status.state) ) {
-      this.live = undefined;
-      this.liveDue = this.liveMapDue = 0;
-      return { map: null };
+      return { map: null };   // while Wyze doesn't answer, the path so far is kept for when it does
     }
     const live = this.live ??= new LiveClean();
     if( this.liveAsked === undefined && Date.now() >= this.liveDue ) {
@@ -686,29 +684,48 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       });
     }
     await this.liveAsked;
-    return { map: live.view() };
+    return { map: live.view(Date.now()) };
+  }
+
+  // The clean is over: its path isn't the next one's.
+  private forgetLive() {
+    this.live = undefined;
+    this.liveDue = this.liveMapDue = 0;
   }
 
   private async readLive(live : LiveClean) {
     const C = RoboVacMatterbridgeDynamicPlatform;
     const began = Date.now();
     const position = await this.forPage('getVacuumPosition.py', []);
+    if( this.live !== live ) {
+      return;
+    }
     const found = position.ok ? live.addPosition(position.stdout, Date.now()) : undefined;
-    this.liveDue = found === undefined ? Date.now() + C.LIVE_RETRY_MS : began + (found === 'none' ? C.LIVE_STILL_MS : C.LIVE_MS);
-    let error = position.ok ? undefined : position.stderr;
-    if( error === undefined && (found === 'new' || Date.now() >= this.liveMapDue) ) {
+    // After one failure soon again, so that the path goes on.
+    this.liveDue = found === undefined ? Date.now() + (this.liveFailed.has('position') ? C.LIVE_RETRY_MS : C.LIVE_MS)
+      : began + (found === 'none' ? C.LIVE_STILL_MS : C.LIVE_MS);
+    this.logLive('position', position);
+    if( found === 'new' || Date.now() >= this.liveMapDue ) {
       const map = await this.forPage('getVacuumLiveMap.py', []);
-      this.liveMapDue = Date.now() + C.LIVE_MAP_MS;
+      if( this.live !== live ) {
+        return;
+      }
       if( map.ok ) {
         live.setMap(map.stdout);
-      } else {
-        error = map.stderr;
       }
+      this.liveMapDue = Date.now() + (map.ok ? C.LIVE_MAP_MS : C.LIVE_RETRY_MS);
+      this.logLive('map', map);
     }
-    if( error !== undefined && !this.liveFailed ) {   // once, not at every look
-      this.myLogger(`Could not follow the vacuum on its map: ${error}`);
+  }
+
+  // A failure once, not at every look.
+  private logLive(what : string, r : { ok : boolean, stderr : string }) {
+    if( r.ok ) {
+      this.liveFailed.delete(what);
+    } else if( !this.liveFailed.has(what) ) {
+      this.liveFailed.add(what);
+      this.myLogger(`Could not read the vacuum's ${what} for the live map: ${r.stderr}`);
     }
-    this.liveFailed = error !== undefined;
   }
 
   // The cleans before one the page was given. Not for any other time: the page has no business with those.
@@ -974,6 +991,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     const batteryKnown = fields[1] !== undefined && fields[1] !== '' && Number.isInteger(battery) && battery >= 0 && battery <= 100;
     this.currentStatus = fields[0];
     this.isDocked = (fields[2] ?? '').toLowerCase() === 'true';
+    if( this.isDocked ) {
+      this.forgetLive();
+    }
     this.fault = fields[3] ?? 'None';
     this.workStatus = (fields[7] ?? '').toUpperCase() || 'NONE';
     this.parts = this.partsFrom(fields[8] ?? '') ?? this.parts;
@@ -1094,6 +1114,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
         this.recordsTries = RoboVacMatterbridgeDynamicPlatform.RECORDS_TRIES;
       }
       this.wasRunning = false;
+      this.forgetLive();
       this.forgetFigures(this.lastFigures);
       this.wasReturning = false;
       return null;

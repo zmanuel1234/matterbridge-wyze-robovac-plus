@@ -18,7 +18,11 @@ interface PathPoint {
 interface Position extends PathPoint {
   /** Wyze's count of positions in this clean. */
   pose: number;
+  /** When Wyze first gave it, and when it last did. */
+  seenAt: number;
   readAt: number;
+  /** Wyze's count started again in this clean. */
+  restarted: boolean;
 }
 
 export interface WyzeMap {
@@ -37,7 +41,7 @@ export interface WyzeMap {
 }
 
 /** Positions read further apart than this aren't joined: the vacuum may have gone anywhere in between. */
-export const JOIN_MS = 15_000;
+export const JOIN_MS = 10_000;
 
 export class LiveClean {
   private map : WyzeMap | undefined;
@@ -59,23 +63,23 @@ export class LiveClean {
     if( !m ) {
       return 'none';
     }
-    const position = { at: [Number(m[1]), Number(m[2])] as MapPoint, pose: Number(m[3]), shown: m[5] === '1', readAt: now };
+    const pose = Number(m[3]);
     const another = Number(m[4]) !== this.clean;
     if( another ) {
       this.clean = Number(m[4]);
       this.positions = [];
     }
     const last = this.positions.at(-1);
-    if( last === undefined || position.pose > last.pose ) {
-      this.positions.push(position);
-    } else if( position.pose === last.pose ) {
-      last.readAt = now;   // it hasn't moved
+    if( pose === last?.pose ) {
+      last.readAt = now;   // it hasn't moved, or this is an old answer: its place gets older on the page
+    } else {
+      this.positions.push({ at: [Number(m[1]), Number(m[2])], pose, shown: m[5] === '1', seenAt: now, readAt: now, restarted: last !== undefined && pose < last.pose });
     }
     return another ? 'new' : 'same';
   }
 
   /** What the page gets; null without a map. */
-  view() : LiveMap | null {
+  view(now : number) : LiveMap | null {
     if( this.map === undefined ) {
       return null;
     }
@@ -97,18 +101,21 @@ export class LiveClean {
     for( const [x, y, shown] of ours ? this.map.path : [] ) {
       add({ at: [x, y], shown: shown === 1 }, true);
     }
-    const known = ours && this.map.path.length > 0 ? this.map.pose : -1;
+    let known = ours && this.map.path.length > 0 ? this.map.pose : -1;
     let previous : Position | undefined;
     for( const position of this.positions ) {
+      if( position.restarted ) {
+        known = -1;
+      }
       if( position.pose > known ) {
-        add(position, previous !== undefined && position.readAt - previous.readAt <= JOIN_MS);
+        add(position, !position.restarted && previous !== undefined && position.readAt - previous.readAt <= JOIN_MS);
       }
       previous = position;
     }
     const last = this.positions.at(-1);
     const place = ours ? this.map.place : null;
-    const vacuum = last !== undefined && (place === null || last.pose >= this.map.pose) ? { at: last.at, seenAt: last.readAt }
-      : place !== null ? { at: place, seenAt: this.map.uploaded * 1000 } : null;
+    const vacuum = last !== undefined && (place === null || known === -1 || last.pose >= known) ? { at: last.at, age: Math.max(0, now - last.seenAt) }
+      : place !== null ? { at: place, age: this.map.uploaded > 0 ? Math.max(0, now - this.map.uploaded * 1000) : null } : null;
     return { picture, left, top, width, height, dock, vacuum, rooms: rooms.map(([name, x, y]) => ({ name, at: [x, y] })), path: lines.filter((l) => l.length > 1) };
   }
 }

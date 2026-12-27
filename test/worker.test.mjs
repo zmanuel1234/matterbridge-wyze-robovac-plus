@@ -61,10 +61,12 @@ test('live map: the floor as a picture, its names, dock and path, y downwards; a
   const rows = inflateSync(png.subarray(data + 4, data + 4 + png.readUInt32BE(data - 4)));
   const at = (row, column) => rows[row * 81 + 1 + column];
   assert.deepEqual([at(0, 0), at(20, 5), at(2, 77), at(38, 77)], [3, 1, 2, 1], 'wall, floor, the unexplored corner on top');
+  const colours = png.subarray(png.indexOf('tRNS') + 4);
+  assert.deepEqual([...colours.subarray(0, 4)], [0, 255, 255, 255], 'outside is see-through');
   const plain = JSON.parse((await ask(wyzeMap())).stdout);
   assert.deepEqual([plain.path, plain.place, plain.pose], [[], null, 0]);
 
-  const wrong = [null, '', 'nonsense', pack(Buffer.from('nonsense')), pack(Buffer.alloc(21_000_000)), wyzeMap({ grid: Buffer.alloc(9) }), wyzeMap({ grid: Buffer.alloc(8000) }), 7, {}];
+  const wrong = [null, '', 'nonsense', pack(Buffer.from('nonsense')), pack(Buffer.alloc(6_100_000)), wyzeMap({ grid: Buffer.alloc(9) }), wyzeMap({ grid: Buffer.alloc(104 * 90) }), wyzeMap({ grid: Buffer.alloc(5000, 11), across: 5000, down: 1 }), 7, {}];
   for (const live_map of wrong) {
     const bad = await ask(live_map);
     assert.equal(bad.ok, false);

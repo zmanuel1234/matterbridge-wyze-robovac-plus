@@ -20,7 +20,8 @@ from getVacuumPosition import data_of, metres
 from getVacuumRecords import TIME_LIMIT, time_limit
 from wyze_auth import run, fail, cli, find_vacuum_mac
 
-MAX_BYTES = 20_000_000   # unpacked; those seen are about 0.7 MB
+MAX_BYTES = 6_000_000   # unpacked; those seen are about 0.7 MB
+MAX_SIDE = 4000         # cells; those seen are 800
 WALL, UNKNOWN = 255, 1   # cells of the grid; 0 is outside, others are a room's number
 # Colours of the picture: outside (see-through), floor, not explored, wall.
 COLOURS = ((0, 0, 0, 0), (12, 62, 66, 255), (38, 50, 56, 255), (0, 208, 185, 255))
@@ -98,7 +99,7 @@ def read_map(blob):
     head = inner(top, 3)
     across, down, left, low, cell = (number(head, f, 0) for f in (2, 3, 4, 5, 8))
     grid = inner(top, 4).get(1, [b""])[-1]
-    if not isinstance(grid, bytes) or not across or not down or across * down != len(grid):
+    if not isinstance(grid, bytes) or not 0 < across <= MAX_SIDE or not 0 < down <= MAX_SIDE or across * down != len(grid):
         raise ValueError("no grid")
     if metres(left) is None or metres(low) is None or not 0.001 < cell < 1:
         raise ValueError("no scale")
