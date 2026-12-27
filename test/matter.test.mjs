@@ -122,7 +122,7 @@ test('a Wyze fault shows as a Home error, but not once docked', async () => {
 test('status page: GET api/vacuum shows what Home shows; nothing else is served', async () => {
   const page = () => p.onFetch('GET', 'vacuum');
   // Exactly these fields: no setting, login detail or token can be part of the answer.
-  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'records', 'runMode', 'state', 'suction', 'version'];
+  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'records', 'runMode', 'state', 'suction', 'totals', 'version'];
 
   await poll({ mode: 'SWEEPING', battery: 80, charging: false, suction: 'quiet', fault: null });
   let s = await page();
@@ -282,7 +282,7 @@ test('recent cleans: a fresh plugin asks at its first check, once if the last cl
   assert.deepEqual([fresh.records, fresh.recordsTries], [undefined, 3]);
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(4, { ...DOCKED, clean_time: 24, clean_size: 2880, records: [rec(100, 1, null), rec(200, 24, 2880), rec(0, 9, 9), rec('x', 9, 9)] }), 1);
-  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8 }, { startedAt: 100000, minutes: 1, squareMetres: null }]);
+  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8, map: false }, { startedAt: 100000, minutes: 1, squareMetres: null, map: false }]);
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(4, { records: [] }), 1, 'none yet is an answer too');
   assert.deepEqual(await records(), []);
@@ -347,6 +347,54 @@ test('recent cleans: trouble with them keeps the old list and touches nothing el
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(2, { info_error: true }), 0);
   assert.equal(await rounds(2, { info_error: false }), 1);
+});
+
+test('recent cleans: totals and maps; a map is asked of Wyze when opened, once, and only for a listed clean', async () => {
+  const LINK = 'https://maps.example/plan?signature=secret';
+  const PNG = '\x89PNG\r\n\x1a\npicture';
+  const withMap = (t, link) => ({ ...rec(t, 9, 900), map_img_big_url: link });
+  const map = (started) => p.onFetch('GET', 'run-map', { started: String(started) });
+  const asked = () => W.events().filter((e) => e === 'records').length;
+  Object.assign(p, RECORDS_AT_START);
+  await rounds(1, { ...DOCKED, clean_time: 9, clean_size: 900, totals: { total: 36, cleanTime: 683, cleanSize: 51971 }, files: { [LINK]: PNG },
+    records: [rec(100, 1, 100), withMap(200, LINK), withMap(300, 'https://maps.example/gone'), withMap(400, 'file:///etc/passwd')] });
+  const page = await p.onFetch('GET', 'vacuum');
+  assert.deepEqual(page.totals, { cleans: 36, minutes: 683, squareMetres: 519.71 });
+  assert.deepEqual(page.records.map((r) => r.map), [true, true, true, false]);
+  assert.ok(!JSON.stringify(page).includes('maps.example'), 'no link to a plan of the home');
+
+  const before = asked();
+  const [one, two] = await Promise.all([map(200000), map(200000)]);
+  assert.equal(Buffer.from(one.picture, 'base64').toString('latin1'), PNG);
+  assert.deepEqual([two, await map(200000)], [one, one]);
+  assert.equal(asked() - before, 1, 'asked once');
+  assert.equal(await map(100000), undefined, 'has no map');
+  assert.equal(await map(999000), undefined, 'not listed');
+  assert.equal(await map('200000; x'), undefined);
+  assert.equal(await p.onFetch('GET', 'run-map'), undefined);
+  assert.equal(await p.onFetch('POST', 'run-map', { started: '200000' }), undefined);
+
+  assert.deepEqual([await map(300000), await map(400000)], [{ picture: null }, { picture: null }]);
+  W.set({ files: { [LINK]: PNG, 'https://maps.example/gone': '\xff\xd8\xffjpeg' } });
+  assert.notEqual((await map(300000)).picture, null, 'a failure is not remembered');
+
+  // Several opened at once: a command waits for one map at most.
+  p.runMaps.clear();
+  W.set({ files_hold: 1 });
+  const began = Date.now();
+  const maps = [map(200000), map(300000)];
+  await sleep(100);
+  await p.getStatus();
+  assert.ok(Date.now() - began < 1900, 'ahead of the second map');
+  await Promise.all(maps);
+  W.set({ files_hold: 0 });
+
+  // Kept only for the cleans listed.
+  await rounds(1, OUT);
+  await rounds(1, { ...DOCKED, totals: null, records: [withMap(300, 'https://maps.example/gone'), rec(500, 9, 900)] });
+  assert.deepEqual([...p.runMaps.keys()], [300000]);
+  assert.equal((await p.onFetch('GET', 'vacuum')).totals, null);
+  assert.equal(await map(200000), undefined);
 });
 
 test('recent cleans: the status loop reads them', async () => {

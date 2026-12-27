@@ -32,7 +32,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { setTimeout } from 'timers/promises';
 import { PyWorker, type PyResult } from './pyWorker.js';
-import type { VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus } from './vacuumStatus.js';
+import type { RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from './vacuumStatus.js';
 
 
 // What a floor/room run mode cleans. unavailable: listed only so a mode Matter saved stays
@@ -118,6 +118,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private wasRunning = false;   // at the last status check
   private records : VacuumRecord[] | undefined;   // the latest cleans; undefined until read
   private recordsTries = RoboVacMatterbridgeDynamicPlatform.RECORDS_TRIES;   // how often still to ask for them (0: up to date)
+  private totals : VacuumTotals | undefined;
+  private runMaps = new Map<number, Promise<RunMap>>();   // maps of the listed cleans the page asked for, by start; they never change
+  private lastRunMap : Promise<unknown> = Promise.resolve();   // the helper does one thing at a time: see runMap
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
   private recordsUpTo : number | undefined;   // the start of the newest clean listed then
   private lastRecordsRead = 0;
@@ -617,7 +620,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   // ========================= Status page ==============================================
   //
   // The plugin's page in Matterbridge (apps/frontend) is read-only: it asks for GET api/vacuum
-  // and shows the answer. Nothing else is served, and no setting, login detail or token is ever
+  // and shows the answer, and for GET api/run-map when a past clean is opened. Nothing else is served, and no setting, login detail or token is ever
   // part of the answer. The state is read from the Matter device, so the page shows what Home does.
 
   // The page's address, relative to Matterbridge's UI ("./plugins/<name>/"); Matterbridge opens
@@ -627,12 +630,37 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     return `./plugins/${this.name}/?device=vacuum`;
   }
 
-  // Same signature as Matterbridge's; the query and body are ignored (nothing is ever changed).
-  override async onFetch(method : string, path? : string, _query? : Record<string, unknown>, _body? : unknown) : Promise<unknown> {
+  // Same signature as Matterbridge's; the body is ignored (nothing is ever changed).
+  override async onFetch(method : string, path? : string, query? : Record<string, unknown>, _body? : unknown) : Promise<unknown> {
     if( method === 'GET' && path === 'vacuum' ) {
       return this.statusForPage();
     }
+    if( method === 'GET' && path === 'run-map' ) {
+      return this.runMap(Number(query?.started));
+    }
     return undefined;   // nothing else: the page never changes anything
+  }
+
+  // The map of one of the cleans the page lists, asked of Wyze once. Not for any other start: the
+  // page has no business with those. One map at a time goes to the helper, so that a command from
+  // Home waits for one at most, however many are opened.
+  private runMap(startedAt : number) : Promise<RunMap> | undefined {
+    if( !this.records?.some((r) => r.map && r.startedAt === startedAt) ) {
+      return undefined;
+    }
+    let map = this.runMaps.get(startedAt);
+    if( map === undefined ) {
+      map = this.lastRunMap.then(() => this.py('getVacuumRunMap.py', [this.nickname, String(startedAt / 1000)])).then((r) => {
+        if( !r.ok ) {
+          this.myLogger(`Could not read the map of a past clean: ${r.stderr}`);
+          this.runMaps.delete(startedAt);   // opening it again asks again
+        }
+        return { picture: r.ok ? r.stdout.trim() : null };
+      });
+      this.runMaps.set(startedAt, map);
+      this.lastRunMap = map.catch(() => undefined);
+    }
+    return map;
   }
 
   statusForPage() : VacuumStatus {
@@ -703,6 +731,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       clean: state === 'offline' || state === 'unreachable' || state === 'docked' || state === 'charging' ? null : this.clean,
       parts: this.parts,
       records: this.records ?? [],
+      totals: this.totals ?? null,
     };
   }
 
@@ -1146,10 +1175,12 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     this.lastRecordsRead = Date.now();
     const r = await this.py('getVacuumRecords.py', [this.nickname, String(C.RECORDS_SHOWN)]);
     if( r.ok ) {
-      const records = r.stdout.split('\n').flatMap((line) => {   // "started:minutes:hundredths of m²"
-        const m = /^(\d+):(\d*):(\d*)$/.exec(line.trim());
-        return m ? [{ startedAt: Number(m[1]) * 1000, minutes: m[2] ? Number(m[2]) : null, squareMetres: m[3] ? Number(m[3]) / 100 : null }] : [];
+      const records = r.stdout.split('\n').flatMap((line) => {   // "started:minutes:hundredths of m²:1 if there is a map"
+        const m = /^(\d+):(\d*):(\d*):(1?)$/.exec(line.trim());
+        return m ? [{ startedAt: Number(m[1]) * 1000, minutes: m[2] ? Number(m[2]) : null, squareMetres: m[3] ? Number(m[3]) / 100 : null, map: m[4] === '1' }] : [];
       });
+      const t = /^total:(\d+):(\d+):(\d+)$/m.exec(r.stdout);
+      this.totals = t ? { cleans: Number(t[1]), minutes: Number(t[2]), squareMetres: Number(t[3]) / 100 } : undefined;
       const since = this.recordsUpTo;
       // The first time: is the last clean there, the one the status check gives the figures of?
       const [minutes, size100] = this.lastFigures;
@@ -1158,6 +1189,11 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
           && (size100 ?? null) === (records[0]?.squareMetres == null || size100 == null ? null : Math.round(records[0].squareMetres * 100)))
         : records.filter((c) => c.startedAt > since).length >= Math.min(this.recordsOwed, C.RECORDS_SHOWN);
       this.records = records;
+      for( const startedAt of this.runMaps.keys() ) {
+        if( !records.some((c) => c.startedAt === startedAt) ) {
+          this.runMaps.delete(startedAt);
+        }
+      }
       if( listed ) {
         this.recordsTries = 0;
       }

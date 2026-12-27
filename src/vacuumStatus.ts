@@ -43,6 +43,20 @@ export interface VacuumClean {
 export interface VacuumRecord extends VacuumClean {
   /** When it started (ms since 1970). */
   startedAt: number;
+  /** Whether Wyze has a map picture of it (see RunMap). */
+  map: boolean;
+}
+
+/** All cleans ever, as Wyze counts them. */
+export interface VacuumTotals {
+  cleans: number;
+  minutes: number;
+  squareMetres: number;
+}
+
+/** GET api/run-map?started=<startedAt of a record>: the picture (PNG or JPEG) as base64, or null if Wyze gives none. */
+export interface RunMap {
+  picture: string | null;
 }
 
 interface Common {
@@ -78,6 +92,8 @@ export interface VacuumReady extends Common {
   parts: VacuumPart[];
   /** The latest cleans, newest first; empty while not read yet or if there are none. */
   records: VacuumRecord[];
+  /** Null while not read yet, or if Wyze doesn't give them. */
+  totals: VacuumTotals | null;
 }
 
 export type VacuumStatus = VacuumNotReady | VacuumReady;

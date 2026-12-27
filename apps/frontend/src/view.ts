@@ -1,6 +1,6 @@
 // What the page shows for a status from the plugin (GET api/vacuum): plain functions, no React,
 // so they are tested with the plugin's tests (test/page-view.test.ts).
-import type { VacuumPart, VacuumReady, VacuumState } from '../../../src/vacuumStatus.js';
+import type { VacuumPart, VacuumReady, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
 
 /** The status in words, the largest text on the page. */
 export const STATUS: Record<VacuumState, string> = {
@@ -75,7 +75,7 @@ export function minutesText(minutes: number): string {
 
 /** An area in square feet where those are used (browser language of the US, Liberia or Myanmar), else in square metres. */
 export function areaText(squareMetres: number, language: string): string {
-  return /-(US|LR|MM)\b/i.test(language) ? `${Math.round(squareMetres * 10.7639)} sq ft` : `${squareMetres > 0 && squareMetres < 10 ? squareMetres.toFixed(1) : Math.round(squareMetres)} m²`;
+  return /-(US|LR|MM)\b/i.test(language) ? `${Math.round(squareMetres * 10.7639).toLocaleString(language)} sq ft` : `${squareMetres > 0 && squareMetres < 10 ? squareMetres.toFixed(1) : Math.round(squareMetres).toLocaleString(language)} m²`;
 }
 
 /** When a clean started: "Today, 21:01", "Yesterday, …", a weekday within the last week, else the date; the time as the browser's language writes it. */
@@ -89,7 +89,37 @@ export function whenText(startedAt: number, now: number, language: string): stri
     : days === 1 ? 'Yesterday'
     : days > 1 && days < 7 ? start.toLocaleDateString('en', { weekday: 'long' })
     : start.toLocaleDateString('en', { day: 'numeric', month: 'short', ...(start.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
-  return `${day}, ${start.toLocaleTimeString(language, { timeStyle: 'short' })}`;
+  return `${day}, ${start.toLocaleTimeString(language, { timeStyle: 'short' }).replace(/\s/g, '\u00a0')}`;   // "6:23 AM" stays on one line
+}
+
+/** "36 cleans in all: 11 h 23 min, 5,594 sq ft". */
+export function totalsText(totals: VacuumTotals, language: string): string {
+  return `${totals.cleans.toLocaleString(language)} clean${totals.cleans === 1 ? '' : 's'} in all: ${minutesText(totals.minutes)}, ${areaText(totals.squareMetres, language)}`;
+}
+
+/**
+ * The part of a map picture with something on it, as fractions of its size, with a small margin:
+ * Wyze's have wide empty edges. "data" is RGBA, row by row; the top left pixel is the background.
+ * The whole picture if it is all the same.
+ */
+export function usedPart(data: ArrayLike<number>, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const at = (i: number) => data[i] ?? 0;
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(at(i) - at(0)) + Math.abs(at(i + 1) - at(1)) + Math.abs(at(i + 2) - at(2)) + Math.abs(at(i + 3) - at(3)) > 24) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        bottom = y;
+      }
+    }
+  }
+  if (right < 0) return { x: 0, y: 0, w: 1, h: 1 };
+  const margin = Math.ceil(width * 0.02);
+  const [x0, y0] = [Math.max(0, left - margin), Math.max(0, top - margin)];
+  return { x: x0 / width, y: y0 / height, w: (Math.min(width, right + 1 + margin) - x0) / width, h: (Math.min(height, bottom + 1 + margin) - y0) / height };
 }
 
 /** "1.7.0 (GitHub release v1.7.0, commit …)" as the version and the rest, without its brackets. */

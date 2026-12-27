@@ -31,7 +31,7 @@ test('recent cleans: only as many as asked, newest first; a slow or odd answer i
   const w = worker();
   const ask = () => w.request('getVacuumRecords', [NICK, '2']);
   W.set({ records: [1, 3, 2].map((t) => ({ timeBegin: t, cleanTime: t, cleanSize: 100 })) });
-  assert.deepEqual(await ask(), { ok: true, stdout: '3:3:100\n2:2:100\n', stderr: '' });
+  assert.deepEqual(await ask(), { ok: true, stdout: '3:3:100:\n2:2:100:\n', stderr: '' });
   W.set({ records_hold: 8 });
   const began = Date.now();
   assert.match((await ask()).stderr, /no answer within 1 s/);
@@ -39,6 +39,42 @@ test('recent cleans: only as many as asked, newest first; a slow or odd answer i
   W.set({ records_hold: 0, records: null });
   assert.match((await ask()).stderr, /no cleaning history/);
   assert.equal((await w.request('getVacuumStatus', [NICK])).ok, true, 'the helper goes on');
+  delete process.env.WYZE_RECORDS_TIME_LIMIT;
+});
+
+test('map of a past clean: a picture only, not too large, over https, and its link is never shown', async () => {
+  process.env.WYZE_RECORDS_TIME_LIMIT = '1';
+  const link = 'https://maps.example/plan?signature=secret';
+  const PNG = '\x89PNG\r\n\x1a\nx';
+  const w = worker();
+  const ask = async (files, more = {}) => {
+    W.set({ records: [{ timeBegin: 7, map_img_big_url: more.link ?? link }], files, files_hold: more.hold ?? 0 });
+    return w.request('getVacuumRunMap', [NICK, '7']);
+  };
+  assert.equal((await ask({ [link]: PNG })).ok, true);
+  assert.equal((await ask({ [link]: { to: '/other' }, 'https://maps.example/other': PNG })).ok, true, 'a redirect');
+  const refused = [
+    [{}],
+    [{ [link]: 403 }],
+    [{ [link]: '<html>signed out</html>' }],
+    [{ [link]: PNG + 'x'.repeat(4_000_000) }],
+    [{ 'http://maps.example/plan': PNG }, { link: 'http://maps.example/plan' }],
+    [{ [link]: { to: 'http://127.0.0.1/internal' }, 'http://127.0.0.1/internal': PNG }],
+    [{ [link]: { to: link } }],
+  ];
+  for (const [files, more] of refused) {
+    const r = await ask(files, more);
+    assert.equal(r.ok, false, JSON.stringify(files).slice(0, 80));
+    assert.match(r.stderr, /no map picture/);
+  }
+  const began = Date.now();
+  assert.match((await ask({ [link]: PNG }, { hold: 6 })).stderr, /no answer within 1 s/);
+  assert.ok(Date.now() - began < 4000, 'the time limit holds, also over several addresses');
+  W.set({ files_hold: 0, files: { [link]: PNG }, records_paged: true, records: [...Array.from({ length: 9 }, (_, i) => ({ timeBegin: 100 + i })), { timeBegin: 7, map_img_big_url: link }] });
+  assert.equal((await w.request('getVacuumRunMap', [NICK, '7'])).ok, true, 'newer cleans since');
+  assert.equal((await w.request('getVacuumRunMap', [NICK, '8'])).ok, false, 'another clean');
+  assert.ok(!JSON.stringify(logs).includes('maps.example'), 'nor in the log');
+  W.set({ records_paged: false });
   delete process.env.WYZE_RECORDS_TIME_LIMIT;
 });
 
