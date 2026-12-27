@@ -1,17 +1,19 @@
 // The plugin's status page in Matterbridge: read-only, the vacuum's state, from
-// GET api/vacuum every few seconds while the page is visible. Based on Luligu's
+// GET api/vacuum every few seconds while the page is visible, and GET api/run-map for the map of
+// a past clean when it is opened. Based on Luligu's
 // matterbridge-plugin-template frontend (header, theme button, theme handling).
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
 import CheckIcon from '@mui/icons-material/Check';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Alert, Box, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus } from '../../../src/vacuumStatus.js';
+import type { RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, isOut, lastKnown, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, whenText } from './view.ts';
+import { agoText, areaText, faultText, isOut, lastKnown, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -154,12 +156,67 @@ function CleanFigures({ clean }: { clean: VacuumClean }) {
   );
 }
 
-function RecentCleans({ records, now }: { records: VacuumRecord[]; now: number }) {
+/** Behind Wyze's map pictures in both themes: their own background, which their light lines need. */
+const MAP_BACKGROUND = '#0e181e';
+
+/** Draws the picture's used part on the canvas, as sharp as a phone screen can show it. */
+function drawMap(canvas: HTMLCanvasElement, picture: HTMLImageElement) {
+  const { naturalWidth: w, naturalHeight: h } = picture;
+  const small = document.createElement('canvas');
+  small.width = Math.min(w, 800);
+  small.height = Math.max(1, Math.round((h * small.width) / w));
+  const look = small.getContext('2d', { willReadFrequently: true });
+  look?.drawImage(picture, 0, 0, small.width, small.height);
+  const used = look ? usedPart(look.getImageData(0, 0, small.width, small.height).data, small.width, small.height) : { x: 0, y: 0, w: 1, h: 1 };
+  canvas.width = Math.min(1600, Math.round(used.w * w));
+  canvas.height = Math.max(1, Math.round((canvas.width * used.h * h) / (used.w * w)));
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.fillStyle = MAP_BACKGROUND;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(picture, used.x * w, used.y * h, used.w * w, used.h * h, 0, 0, canvas.width, canvas.height);
+}
+
+function CleanMap({ startedAt, when }: { startedAt: number; when: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [state, setState] = useState<'loading' | 'shown' | 'none'>('loading');
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      const response = await fetch(`${import.meta.env.BASE_URL}api/run-map?started=${startedAt}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      const { picture: data } = response.ok ? ((await response.json()) as RunMap) : { picture: null };
+      if (data === null) throw new Error('no map');
+      const picture = new Image();
+      picture.src = `data:${data.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${data}`;
+      await picture.decode();
+      if (controller.signal.aborted || !canvas.current) return;
+      drawMap(canvas.current, picture);
+      setState('shown');
+    };
+    load().catch(() => {
+      if (!controller.signal.aborted) setState('none');
+    });
+    return () => controller.abort();
+  }, [startedAt]);
+  return (
+    <Box sx={{ mb: 1.5, borderRadius: 2.5, overflow: 'hidden', bgcolor: MAP_BACKGROUND, color: '#d5dde0' }}>
+      <Box component="canvas" ref={canvas} role="img" aria-label={`Map of the clean started ${when}, with the vacuum's path`} sx={{ display: state === 'shown' ? 'block' : 'none', mx: 'auto', maxWidth: '100%', maxHeight: '70vh' }} />
+      <Typography component="p" role="status" sx={{ px: 1.75, py: state === 'shown' ? 1 : 3, fontSize: '0.875rem', textAlign: state === 'shown' ? 'left' : 'center' }}>
+        {state === 'loading' ? 'Getting the map from Wyze…' : state === 'none' ? 'Wyze gave no map just now. Close and open it to try again.' : "The white line is the vacuum's path."}
+      </Typography>
+    </Box>
+  );
+}
+
+function RecentCleans({ records, totals, now }: { records: VacuumRecord[]; totals: VacuumTotals | null; now: number }) {
+  const [open, setOpen] = useState<number | null>(null);
   const cell = { p: 0, py: 1.25, borderTop: 1, borderColor: 'divider', fontWeight: 400 } as const;
   const number = { ...cell, pl: 1.5, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const head = { p: 0, pb: 0.75, fontSize: '0.8125rem', fontWeight: 400, color: 'text.secondary', textAlign: 'left' } as const;
+  const anyMap = records.some((r) => r.map);
   return (
-    <Section title="Recent cleans">
+    <Section title="Recent cleans" note={anyMap ? 'Open one to see its map.' : null}>
       <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
@@ -169,15 +226,46 @@ function RecentCleans({ records, now }: { records: VacuumRecord[]; now: number }
           </tr>
         </thead>
         <tbody>
-          {records.map((r) => (
-            <tr key={r.startedAt}>
-              <Box component="th" scope="row" sx={{ ...cell, textAlign: 'left' }}>{whenText(r.startedAt, now, navigator.language)}</Box>
-              <Box component="td" sx={number}>{r.minutes === null ? '–' : minutesText(r.minutes)}</Box>
-              <Box component="td" sx={number}>{r.squareMetres === null ? '–' : areaText(r.squareMetres, navigator.language)}</Box>
-            </tr>
-          ))}
+          {records.map((r) => {
+            const when = whenText(r.startedAt, now, navigator.language);
+            const shown = r.map && open === r.startedAt;
+            const toggle = () => setOpen(shown ? null : r.startedAt);
+            return (
+              <Fragment key={r.startedAt}>
+                {/* The whole row can be tapped; the button in it is what the keyboard and screen readers use. */}
+                <Box component="tr" onClick={r.map ? toggle : undefined} sx={r.map ? { cursor: 'pointer' } : {}}>
+                  <Box component="th" scope="row" sx={{ ...cell, textAlign: 'left' }}>
+                    {r.map ? (
+                      <Box component="button" type="button" aria-expanded={shown} onClick={(e: React.MouseEvent) => { e.stopPropagation(); toggle(); }}
+                        sx={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 24, borderRadius: 1, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
+                        <ChevronRightIcon aria-hidden fontSize="small" color="primary" sx={{ ml: -0.5, flex: 'none', transform: shown ? 'rotate(90deg)' : 'none' }} />
+                        <span>
+                          {when}
+                          <Box component="span" sx={SR_ONLY}>, map</Box>
+                        </span>
+                      </Box>
+                    ) : when}
+                  </Box>
+                  <Box component="td" sx={number}>{r.minutes === null ? '–' : minutesText(r.minutes)}</Box>
+                  <Box component="td" sx={number}>{r.squareMetres === null ? '–' : areaText(r.squareMetres, navigator.language)}</Box>
+                </Box>
+                {shown && (
+                  <tr>
+                    <Box component="td" colSpan={3} sx={{ p: 0 }}>
+                      <CleanMap startedAt={r.startedAt} when={when} />
+                    </Box>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
         </tbody>
       </Box>
+      {totals !== null && (
+        <Typography component="p" sx={{ pt: 1.25, borderTop: 1, borderColor: 'divider', fontSize: '0.875rem', color: 'text.secondary' }}>
+          {totalsText(totals, navigator.language)}
+        </Typography>
+      )}
     </Section>
   );
 }
@@ -283,7 +371,7 @@ function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
           </Alert>
         )}
         {status.clean !== null && <CleanFigures clean={status.clean} />}
-        {records.length > 0 && <RecentCleans records={records} now={now} />}
+        {records.length > 0 && <RecentCleans records={records} totals={status.totals} now={now} />}
       </Box>
       <Box sx={{ display: 'grid', gap: 3.5 }}>
         {out ? rooms : parts}

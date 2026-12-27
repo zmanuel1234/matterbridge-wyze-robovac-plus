@@ -26,7 +26,7 @@ import os
 import sys
 
 COMMANDS = {
-    "getVacuumDeviceList", "getVacuumFloors", "getVacuumRecords", "getVacuumStatus", "setVacuumFloor",
+    "getVacuumDeviceList", "getVacuumFloors", "getVacuumRecords", "getVacuumRunMap", "getVacuumStatus", "setVacuumFloor",
     "vacuumPauseSweep", "vacuumSetSuction", "vacuumStartClean", "vacuumStartSweep", "vacuumStopSweep",
 }
 

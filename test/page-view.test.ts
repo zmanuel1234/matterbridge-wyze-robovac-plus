@@ -4,11 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
-  runMode: 'Dock', suction: 'Quiet', floors: [], clean: null, parts: [], records: [] };
+  runMode: 'Dock', suction: 'Quiet', floors: [], clean: null, parts: [], records: [], totals: null };
 const FLOOR = { name: 'Main', rooms: [{ name: 'Kitchen', selected: false, current: true }, { name: 'Den', selected: false, current: false }] };
 
 test('every state has its words', () => {
@@ -49,7 +49,7 @@ test("a clean's time and area, the area in the units of the browser's language",
 });
 
 test('recent cleans: listed except while the vacuum is out', () => {
-  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1 }];
+  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1, map: false }];
   const shown = (Object.keys(STATUS) as VacuumState[]).filter((state) => recordsShown({ state, records }).length > 0);
   assert.deepEqual(shown.sort(), ['charging', 'docked', 'offline', 'stopped', 'unknown', 'unreachable']);
 });
@@ -62,8 +62,23 @@ test('when a clean started: by calendar day, not by hours', () => {
   assert.equal(whenText(at(2026, 11, 21, 10, 0), now, 'en-GB'), 'Monday, 10:00');
   assert.equal(whenText(at(2026, 11, 20, 10, 0), now, 'en-GB'), 'Dec 20, 10:00');
   assert.equal(whenText(at(2025, 11, 27, 10, 0), now, 'en-GB'), 'Dec 27, 2025, 10:00');
-  assert.match(whenText(at(2026, 11, 5, 21, 1), now, 'en-US'), /^Dec 5, 9:01.PM$/);
+  assert.match(whenText(at(2026, 11, 5, 21, 1), now, 'en-US'), /^Dec 5, 9:01\u00a0PM$/);
   assert.equal(areaText(0, 'en-GB'), '0 m²');
+});
+
+test('totals of all cleans', () => {
+  assert.equal(totalsText({ cleans: 36, minutes: 683, squareMetres: 519.71 }, 'en-US'), '36 cleans in all: 11 h 23 min, 5,594 sq ft');
+  assert.equal(totalsText({ cleans: 1, minutes: 5, squareMetres: 4 }, 'en-GB'), '1 clean in all: 5 min, 4.0 m²');
+});
+
+test('the used part of a map picture, whatever its background, shape and size', () => {
+  const picture = (w: number, h: number, background: number[], [x0, y0, x1, y1]: number[]) =>
+    Array.from({ length: w * h }, (_, i) => ((i % w) >= (x0 ?? 0) && (i % w) <= (x1 ?? 0) && Math.floor(i / w) >= (y0 ?? 0) && Math.floor(i / w) <= (y1 ?? 0) ? [0, 208, 185, 255] : background)).flat();
+  // Margin: 2 of 100.
+  assert.deepEqual(usedPart(picture(100, 50, [14, 24, 30, 255], [20, 10, 59, 29]), 100, 50), { x: 0.18, y: 0.16, w: 0.44, h: 0.48 });
+  assert.deepEqual(usedPart(picture(100, 50, [0, 0, 0, 0], [20, 10, 59, 29]), 100, 50), { x: 0.18, y: 0.16, w: 0.44, h: 0.48 }, 'transparent');
+  assert.deepEqual(usedPart(picture(40, 100, [255, 255, 255, 255], [1, 0, 39, 99]), 40, 100), { x: 0, y: 0, w: 1, h: 1 }, 'up to the edges');
+  assert.deepEqual(usedPart(picture(10, 10, [9, 9, 9, 255], [-1, -1, -1, -1]), 10, 10), { x: 0, y: 0, w: 1, h: 1 }, 'empty');
 });
 
 test('the version, and its build details apart', () => {

@@ -1,7 +1,8 @@
-# Prints the vacuum's latest cleans, newest first, one per line: "started:minutes:clean_size", e.g.
-# "1767200400:24:2880" (seconds since the epoch, minutes, hundredths of a square metre; minutes and
-# clean_size are empty when not reported). Prints nothing if there are none. One Wyze request, given
-# up after a few seconds: commands from Home wait for it, and wyze-sdk itself sets no time limit.
+# Prints the vacuum's latest cleans, newest first, one per line: "started:minutes:clean_size:map",
+# e.g. "1767200400:24:2880:1" (seconds since the epoch, minutes, hundredths of a square metre, 1 if
+# there is a map picture; the last three are empty when not reported). Then the totals of all cleans
+# ever, if reported: "total:cleans:minutes:clean_size". One Wyze request, given up after a few
+# seconds: commands from Home wait for it, and wyze-sdk itself sets no time limit.
 import contextlib
 import datetime
 import os
@@ -35,11 +36,23 @@ def records_of(response):
     return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else None
 
 
-def fetch(vacuums, device_mac, limit):
+def totals_of(response):
+    """[cleans, minutes, clean_size] over all cleans; empty if Wyze doesn't give all three."""
+    data = getattr(response, "data", None)
+    data = data.get("data") if isinstance(data, dict) else None
+    totals = [_whole(data.get(k)) for k in ("total", "cleanTime", "cleanSize")] if isinstance(data, dict) else [None]
+    return [] if None in totals else totals
+
+
+def ask(vacuums, device_mac, limit):
     # wyze-sdk's own get_sweep_records() rounds areas down to whole square feet, so this reads
     # the answer it makes them from.
-    return records_of(vacuums._venus_client().get_sweep_records(
-        did=device_mac, keys=[], limit=limit, since=datetime.datetime.now()))
+    return vacuums._venus_client().get_sweep_records(
+        did=device_mac, keys=[], limit=limit, since=datetime.datetime.now())
+
+
+def fetch(vacuums, device_mac, limit):
+    return records_of(ask(vacuums, device_mac, limit))
 
 
 def main(args):
@@ -50,7 +63,8 @@ def main(args):
     def body(client):
         device_mac = find_vacuum_mac(client, nickname)
         with time_limit(TIME_LIMIT):
-            records = fetch(client.vacuums, device_mac, limit)
+            answer = ask(client.vacuums, device_mac, limit)
+        records = records_of(answer)
         if records is None:
             fail("Wyze's answer has no cleaning history")
         lines = []
@@ -58,9 +72,13 @@ def main(args):
             started = _whole(record.get("timeBegin"))
             if started:
                 figures = [_whole(record.get(k)) for k in ("cleanTime", "cleanSize")]
-                lines.append((started, ":".join("" if f is None else str(f) for f in [started, *figures])))
+                picture = "1" if record.get("map_img_big_url") else None
+                lines.append((started, ":".join("" if f is None else str(f) for f in [started, *figures, picture])))
         for _, line in sorted(lines, reverse=True)[:limit]:
             print(line)
+        totals = totals_of(answer)
+        if totals:
+            print(":".join(["total", *map(str, totals)]))
 
     run(body)
 
