@@ -121,7 +121,7 @@ test('a Wyze fault shows as a Home error, but not once docked', async () => {
 test('status page: GET api/vacuum shows what Home shows; nothing else is served', async () => {
   const page = () => p.onFetch('GET', 'vacuum');
   // Exactly these fields: no setting, login detail or token can be part of the answer.
-  const KEYS = ['battery', 'charging', 'checkedAt', 'fault', 'floors', 'problem', 'ready', 'runMode', 'state', 'suction', 'version'];
+  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'runMode', 'state', 'suction', 'version'];
 
   await poll({ mode: 'SWEEPING', battery: 80, charging: false, suction: 'quiet', fault: null });
   let s = await page();
@@ -185,6 +185,32 @@ test('status page: GET api/vacuum shows what Home shows; nothing else is served'
 
   // The device's config button in Matterbridge's Devices list opens the page.
   assert.equal(dev.configUrl, './plugins/matterbridge-wyze-robovac-plus/?device=vacuum');
+});
+
+test('status page: hours left on the parts, and none made up when Wyze reports none', async () => {
+  const page = () => p.onFetch('GET', 'vacuum');
+  assert.deepEqual((await page()).parts, []);
+  await poll({ mode: 'IDLE', battery: 90, charging: true, parts: { filter: 12, side_brush: 205 } });
+  const parts = [{ name: 'Filter', hoursLeft: 138, lasts: 150 }, { name: 'Side brush', hoursLeft: 0, lasts: 200 }];
+  assert.deepEqual((await page()).parts, parts);
+  await poll({ parts: {} });
+  assert.deepEqual((await page()).parts, parts, 'an answer without them keeps the last ones');
+  await poll({ parts: { filter: 'x', main_brush: -1, side_brush: 0 } });
+  assert.deepEqual((await page()).parts, [{ name: 'Side brush', hoursLeft: 200, lasts: 200 }]);
+});
+
+test("status page: the running clean's time and area, never the last clean's", async () => {
+  const clean = async (state) => { await poll(state); return (await p.onFetch('GET', 'vacuum')).clean; };
+  assert.equal(await clean({ mode: 'IDLE', battery: 100, charging: true, clean_time: 48, clean_size: 5760 }), null, 'docked: the last clean');
+  assert.equal(await clean({ mode: 'SWEEPING', charging: false }), null, 'just started: Wyze still reports the last clean');
+  assert.deepEqual(await clean({ clean_time: 1, clean_size: 145 }), { minutes: 1, squareMetres: 1.45 });
+  assert.deepEqual(await clean({ clean_time: 48, clean_size: 5760 }), { minutes: 48, squareMetres: 57.6 }, 'as long as the last one: still this one');
+  assert.deepEqual(await clean({ mode: 'PAUSE', clean_size: null }), { minutes: 48, squareMetres: null });
+  assert.deepEqual(await clean({ mode: 'RETURNING_TO_CHARGE', clean_size: 5800 }), { minutes: 48, squareMetres: 58 });
+  assert.equal(await clean({ online: false, online_since: 1762149619 }), null);
+  assert.equal(await clean({ mode: 'IDLE', online: true, charging: true }), null);
+  assert.equal(await clean({ mode: 'SWEEPING', charging: false, clean_time: null, clean_size: null }), null, 'not reported');
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
 });
 
 test('start cleaning one room, including a name with ":"', async () => {

@@ -32,7 +32,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { setTimeout } from 'timers/promises';
 import { PyWorker, type PyResult } from './pyWorker.js';
-import type { VacuumReady, VacuumStatus } from './vacuumStatus.js';
+import type { VacuumClean, VacuumPart, VacuumReady, VacuumStatus } from './vacuumStatus.js';
 
 
 // What a floor/room run mode cleans. unavailable: listed only so a mode Matter saved stays
@@ -105,6 +105,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private statusFailures = 0;    // status checks in a row that failed
   private lastChecked : number | undefined;   // when Wyze last answered a status check (ms), for the status page
   private versionText : string | undefined;   // buildInfo(), kept for the status page
+  private parts : VacuumPart[] = [];   // hours left on the filter and brushes, from the last status check that had them
+  private clean : VacuumClean | null = null;   // the running clean's time and area
+  private lastCleanFigures : string | undefined;   // Wyze's figures while no clean ran: the last clean's (see cleanFrom)
   private batteryKnown = false;   // a status check has given a usable battery level (batteryLevel is real)
   private starting = false;      // a start or resume is being sent to the vacuum
   private idleOnDock = false;   // last status check: docked, idle and no fault
@@ -680,6 +683,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
           current: current === a.areaId,
         })),
       })),
+      // Not while they can be long out of date.
+      clean: state === 'offline' || state === 'unreachable' || state === 'docked' || state === 'charging' ? null : this.clean,
+      parts: this.parts,
     };
   }
 
@@ -795,8 +801,8 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     }
     this.statusFailures = 0;
     this.lastChecked = Date.now();
-    // "mode:battery:is_charging:fault:suction:online:online_since:work_status",
-    // e.g. "VacuumMode.IDLE:87:True:None:quiet:True:1762149273:DOCKED"
+    // "mode:battery:is_charging:fault:suction:online:online_since:work_status:parts:clean_time:clean_size",
+    // e.g. "VacuumMode.IDLE:87:True:None:quiet:True:1762149273:DOCKED:filter,12,150;main_brush,12,300:24:2880"
     const fields = r.stdout.trim().split(':');
     // While the vacuum is offline Wyze keeps reporting its last known state, which would
     // show in Home as if it were live. Only an explicit 'False' counts: older helpers and
@@ -815,6 +821,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     this.isDocked = (fields[2] ?? '').toLowerCase() === 'true';
     this.fault = fields[3] ?? 'None';
     this.workStatus = (fields[7] ?? '').toUpperCase() || 'NONE';
+    this.parts = this.partsFrom(fields[8] ?? '') ?? this.parts;
     const suction = (fields[4] ?? '').toLowerCase();
     if( batteryKnown ) {
       this.batteryLevel = battery;
@@ -853,6 +860,11 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
      */
     const target = this.matterStateFor(this.currentStatus, this.batteryLevel, this.isDocked, this.workStatus);
     const fault = target && !target.onDock ? this.matterErrorFor(this.fault) : undefined;
+    if( target ) {
+      const running = target.runMode !== RoboVacMatterbridgeDynamicPlatform.RUN_DOCK
+        || target.opState === RvcOperationalState.OperationalState.SeekingCharger;
+      this.clean = this.cleanFrom(running, fields[9] ?? '', fields[10] ?? '');
+    }
     const inGrace = Date.now() < this.commandGraceUntil;
     if( target && target.runMode === RoboVacMatterbridgeDynamicPlatform.RUN_DOCK && !inGrace ) {
       this.activeRunMode = RoboVacMatterbridgeDynamicPlatform.RUN_CLEAN;   // the run is over
@@ -894,6 +906,38 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       return this.nextCheckIn(this.interval('idleStatusCheck2RefreshInterval'));
     }
     return this.nextCheckIn(this.interval('idleStatusCheck1RefreshInterval'));
+  }
+
+  // "filter,12,150;side_brush,12,200": hours used and hours it lasts. Undefined if none is usable.
+  private partsFrom(text : string) : VacuumPart[] | undefined {
+    const names : Record<string, string> = { filter: 'Filter', side_brush: 'Side brush', main_brush: 'Main brush' };
+    const parts = text.split(';').flatMap((part) => {
+      const [id = '', used = '', lasts = ''] = part.split(',');
+      const name = Object.hasOwn(names, id) ? names[id] : undefined;
+      return name !== undefined && /^\d+$/.test(used) && /^[1-9]\d*$/.test(lasts)
+        ? [{ name, hoursLeft: Math.max(0, Number(lasts) - Number(used)), lasts: Number(lasts) }] : [];
+    });
+    return parts.length > 0 ? parts : undefined;
+  }
+
+  /*
+   * The running clean's time (minutes) and area, or null. Between cleans Wyze keeps reporting
+   * the last clean's figures, and may still do so just after a new one starts: figures the same
+   * as before the start are therefore not shown.
+   */
+  private cleanFrom(running : boolean, time : string, size : string) : VacuumClean | null {
+    const figures = `${time}:${size}`;
+    if( !running ) {
+      this.lastCleanFigures = figures;
+      return null;
+    }
+    if( figures === this.lastCleanFigures ) {
+      return null;
+    }
+    this.lastCleanFigures = undefined;   // this clean's figures from here on, whatever they are
+    const minutes = /^\d+$/.test(time) ? Number(time) : null;
+    const squareMetres = /^\d+$/.test(size) ? Number(size) / 100 : null;
+    return minutes === null && squareMetres === null ? null : { minutes, squareMetres };
   }
 
   private nextCheckIn(seconds : number) : number {

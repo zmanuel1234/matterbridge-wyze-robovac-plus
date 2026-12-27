@@ -24,6 +24,21 @@ export interface VacuumFloor {
   rooms: VacuumRoom[];
 }
 
+/** A part that wears out, as Wyze counts its hours. */
+export interface VacuumPart {
+  name: string;
+  /** Hours of cleaning left, 0 when it is due. */
+  hoursLeft: number;
+  /** Hours a new one lasts. */
+  lasts: number;
+}
+
+/** The running clean so far; a figure Wyze hasn't given yet is null. */
+export interface VacuumClean {
+  minutes: number | null;
+  squareMetres: number | null;
+}
+
 interface Common {
   /** The plugin's version and release, as in its first log line. */
   version: string;
@@ -51,6 +66,10 @@ export interface VacuumReady extends Common {
   /** Suction level: Standard, Quiet or Strong, or null if unknown. */
   suction: string | null;
   floors: VacuumFloor[];
+  /** The running clean, also while paused or returning; null when there is none or its figures aren't in yet. */
+  clean: VacuumClean | null;
+  /** Empty if Wyze reports none. */
+  parts: VacuumPart[];
 }
 
 export type VacuumStatus = VacuumNotReady | VacuumReady;

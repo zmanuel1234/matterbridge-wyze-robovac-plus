@@ -9,6 +9,9 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   mode, battery,      what vacuums.info() reports (mode is a VacuumMode name)
   charging, fault,
   suction, status     status: Wyze's work status name (DOCKED, STANDBY, ...); absent: not reported
+  parts               optional {"filter": hours used, ...} (filter, side_brush, main_brush)
+  clean_time,         the running clean's (or last one's) minutes and hundredths of a square
+  clean_size          metre; like the real wyze-sdk, only in the raw device entry info() fills
   maps                optional [{"name": floor, "rooms": [...]}, ...]; like the real
                       wyze-sdk, "rooms": null and a null floor or room name give None
   no_current_map      true: info() has current_map None
@@ -81,6 +84,9 @@ class _Vacuums:
     def __init__(self, client):
         self.c = client
 
+    def _list_vacuums(self):
+        return [{"mac": VACUUM_MAC, "product_model": "JA_RO2"}]
+
     def info(self, device_mac):
         self.c._check()
         d = _st()
@@ -96,7 +102,12 @@ class _Vacuums:
         rooms = _rooms(current, _maps(d)[current])
         if d.get("sdk_warning"):   # like wyze-sdk's DeviceProp when Wyze sends a value it can't convert
             logging.getLogger("wyze_sdk.models.devices.base").warning("could not cast value `x` into expected type <class 'int'>")
+        for entry in self._list_vacuums():
+            entry.update({k: d[k] for k in ("clean_time", "clean_size") if k in d})
+        lasts = {"filter": 150, "side_brush": 200, "main_brush": 300}
+        parts = d.get("parts") or {}
         return NS(
+            supplies=NS(**{k: NS(usage=parts.get(k), type=NS(max_hours=h)) for k, h in lasts.items()}),
             mode=VacuumMode[d.get("mode", "IDLE")],
             voltage=d.get("battery", 50),
             is_charging=d.get("charging", True),

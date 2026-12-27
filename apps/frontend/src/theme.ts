@@ -20,9 +20,13 @@ export function createAppTheme(mode: ThemeMode): Theme {
       mode,
       // Text on coloured chips meets WCAG AA (4.5:1): MUI picks dark text where white would be too faint.
       contrastThreshold: 4.5,
-      primary: { main: '#1976d2' },
+      // The teal of the plugin's icon.
+      primary: { main: mode === 'dark' ? '#4fb8b5' : '#1f7472' },
+      success: { main: mode === 'dark' ? '#5ccf9a' : '#1c7f50' },
+      warning: { main: mode === 'dark' ? '#f2b84b' : '#8f5600' },
+      error: { main: mode === 'dark' ? '#ff8a80' : '#c62828' },
       // Inside Matterbridge's dialog the dialog's own colour shows through, so the page doesn't look like a second box.
-      ...(embedded ? { background: { default: 'transparent' } } : {}),
+      background: { default: embedded ? 'transparent' : mode === 'dark' ? '#16191c' : '#f7f9f9' },
     },
   });
 }
