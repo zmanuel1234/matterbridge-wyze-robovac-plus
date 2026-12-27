@@ -42,21 +42,40 @@ test('recent cleans: only as many as asked, newest first; a slow or odd answer i
   delete process.env.WYZE_RECORDS_TIME_LIMIT;
 });
 
-test('map of a past clean: a picture only, not too large, and errors never show its link', async () => {
+test('map of a past clean: a picture only, not too large, over https, and its link is never shown', async () => {
+  process.env.WYZE_RECORDS_TIME_LIMIT = '1';
   const link = 'https://maps.example/plan?signature=secret';
+  const PNG = '\x89PNG\r\n\x1a\nx';
   const w = worker();
-  const ask = async (file) => {
-    W.set({ records: [{ timeBegin: 7, map_img_big_url: link }], files: file === undefined ? {} : { [link]: file } });
-    return w.request('getVacuumRunMap', [NICK, '7', '5']);
+  const ask = async (files, more = {}) => {
+    W.set({ records: [{ timeBegin: 7, map_img_big_url: more.link ?? link }], files, files_hold: more.hold ?? 0 });
+    return w.request('getVacuumRunMap', [NICK, '7']);
   };
-  assert.equal((await ask('\x89PNG\r\n\x1a\nx')).ok, true);
-  for (const file of [undefined, 403, '<html>signed out</html>', '\x89PNG\r\n\x1a\n' + 'x'.repeat(4_000_000)]) {
-    const r = await ask(file);
-    assert.equal(r.ok, false);
+  assert.equal((await ask({ [link]: PNG })).ok, true);
+  assert.equal((await ask({ [link]: { to: '/other' }, 'https://maps.example/other': PNG })).ok, true, 'a redirect');
+  const refused = [
+    [{}],
+    [{ [link]: 403 }],
+    [{ [link]: '<html>signed out</html>' }],
+    [{ [link]: PNG + 'x'.repeat(4_000_000) }],
+    [{ 'http://maps.example/plan': PNG }, { link: 'http://maps.example/plan' }],
+    [{ [link]: { to: 'http://127.0.0.1/internal' }, 'http://127.0.0.1/internal': PNG }],
+    [{ [link]: { to: link } }],
+  ];
+  for (const [files, more] of refused) {
+    const r = await ask(files, more);
+    assert.equal(r.ok, false, JSON.stringify(files).slice(0, 80));
     assert.match(r.stderr, /no map picture/);
-    assert.ok(!r.stderr.includes('maps.example'));
   }
-  assert.equal((await w.request('getVacuumRunMap', [NICK, '8', '5'])).ok, false, 'another clean');
+  const began = Date.now();
+  assert.match((await ask({ [link]: PNG }, { hold: 6 })).stderr, /no answer within 1 s/);
+  assert.ok(Date.now() - began < 4000, 'the time limit holds, also over several addresses');
+  W.set({ files_hold: 0, files: { [link]: PNG }, records_paged: true, records: [...Array.from({ length: 9 }, (_, i) => ({ timeBegin: 100 + i })), { timeBegin: 7, map_img_big_url: link }] });
+  assert.equal((await w.request('getVacuumRunMap', [NICK, '7'])).ok, true, 'newer cleans since');
+  assert.equal((await w.request('getVacuumRunMap', [NICK, '8'])).ok, false, 'another clean');
+  assert.ok(!JSON.stringify(logs).includes('maps.example'), 'nor in the log');
+  W.set({ records_paged: false });
+  delete process.env.WYZE_RECORDS_TIME_LIMIT;
 });
 
 test('status, refused command, unknown command, usage error', async () => {

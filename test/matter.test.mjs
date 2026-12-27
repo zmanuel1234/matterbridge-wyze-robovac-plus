@@ -378,6 +378,17 @@ test('recent cleans: totals and maps; a map is asked of Wyze when opened, once, 
   W.set({ files: { [LINK]: PNG, 'https://maps.example/gone': '\xff\xd8\xffjpeg' } });
   assert.notEqual((await map(300000)).picture, null, 'a failure is not remembered');
 
+  // Several opened at once: a command waits for one map at most.
+  p.runMaps.clear();
+  W.set({ files_hold: 1 });
+  const began = Date.now();
+  const maps = [map(200000), map(300000)];
+  await sleep(100);
+  await p.getStatus();
+  assert.ok(Date.now() - began < 1900, 'ahead of the second map');
+  await Promise.all(maps);
+  W.set({ files_hold: 0 });
+
   // Kept only for the cleans listed.
   await rounds(1, OUT);
   await rounds(1, { ...DOCKED, totals: null, records: [withMap(300, 'https://maps.example/gone'), rec(500, 9, 900)] });

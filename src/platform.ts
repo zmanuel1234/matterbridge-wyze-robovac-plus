@@ -120,6 +120,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private recordsTries = RoboVacMatterbridgeDynamicPlatform.RECORDS_TRIES;   // how often still to ask for them (0: up to date)
   private totals : VacuumTotals | undefined;
   private runMaps = new Map<number, Promise<RunMap>>();   // maps of the listed cleans the page asked for, by start; they never change
+  private lastRunMap : Promise<unknown> = Promise.resolve();   // the helper does one thing at a time: see runMap
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
   private recordsUpTo : number | undefined;   // the start of the newest clean listed then
   private lastRecordsRead = 0;
@@ -641,14 +642,15 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   }
 
   // The map of one of the cleans the page lists, asked of Wyze once. Not for any other start: the
-  // page has no business with those.
+  // page has no business with those. One map at a time goes to the helper, so that a command from
+  // Home waits for one at most, however many are opened.
   private runMap(startedAt : number) : Promise<RunMap> | undefined {
     if( !this.records?.some((r) => r.map && r.startedAt === startedAt) ) {
       return undefined;
     }
     let map = this.runMaps.get(startedAt);
     if( map === undefined ) {
-      map = this.py('getVacuumRunMap.py', [this.nickname, String(startedAt / 1000), String(RoboVacMatterbridgeDynamicPlatform.RECORDS_SHOWN)]).then((r) => {
+      map = this.lastRunMap.then(() => this.py('getVacuumRunMap.py', [this.nickname, String(startedAt / 1000)])).then((r) => {
         if( !r.ok ) {
           this.myLogger(`Could not read the map of a past clean: ${r.stderr}`);
           this.runMaps.delete(startedAt);   // opening it again asks again
@@ -656,6 +658,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
         return { picture: r.ok ? r.stdout.trim() : null };
       });
       this.runMaps.set(startedAt, map);
+      this.lastRunMap = map.catch(() => undefined);
     }
     return map;
   }

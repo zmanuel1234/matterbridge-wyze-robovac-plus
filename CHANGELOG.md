@@ -6,6 +6,7 @@ Maps of past cleans on the status page.
 
 - Tap one of the recent cleans to see Wyze's map of it, with the vacuum's path. The plugin gets the picture from Wyze when you open it and passes it on; the page never gets Wyze's link to it.
 - The totals of all cleans (number, time and area) under the list.
+- Reading the recent cleans is now given up after 10 seconds also when Wyze's servers can't be reached at all, so commands from Home don't wait for it.
 
 ## 1.8.0 - 2026-12-27
 

@@ -203,7 +203,7 @@ function CleanMap({ startedAt, when }: { startedAt: number; when: string }) {
     <Box sx={{ mb: 1.5, borderRadius: 2.5, overflow: 'hidden', bgcolor: MAP_BACKGROUND, color: '#d5dde0' }}>
       <Box component="canvas" ref={canvas} role="img" aria-label={`Map of the clean started ${when}, with the vacuum's path`} sx={{ display: state === 'shown' ? 'block' : 'none', mx: 'auto', maxWidth: '100%', maxHeight: '70vh' }} />
       <Typography component="p" role="status" sx={{ px: 1.75, py: state === 'shown' ? 1 : 3, fontSize: '0.875rem', textAlign: state === 'shown' ? 'left' : 'center' }}>
-        {state === 'loading' ? 'Getting the map from Wyze…' : state === 'none' ? 'Wyze gave no map just now. Close and open it to try again.' : "The white line is the vacuum's path."}
+        {state === 'loading' ? 'Getting the map from Wyze…' : state === 'none' ? "Couldn't get the map. Close it and open it again to retry." : "The white line is the vacuum's path."}
       </Typography>
     </Box>
   );

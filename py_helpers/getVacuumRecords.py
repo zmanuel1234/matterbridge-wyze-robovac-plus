@@ -15,14 +15,21 @@ from wyze_auth import run, fail, cli, find_vacuum_mac
 TIME_LIMIT = float(os.environ.get("WYZE_RECORDS_TIME_LIMIT", 10))   # seconds
 
 
+class _TimeUp(BaseException):
+    """Not an ordinary error: while connecting, urllib3 takes any OSError (TimeoutError is one) for a
+    dead address and goes on to the server's next one, so the time limit wouldn't hold."""
+
+
 @contextlib.contextmanager
 def time_limit(seconds):
     def give_up(*_args):
-        raise TimeoutError(f"no answer within {seconds:g} s")
+        raise _TimeUp
     before = signal.signal(signal.SIGALRM, give_up)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
+    except _TimeUp:
+        raise TimeoutError(f"no answer within {seconds:g} s") from None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, before)
