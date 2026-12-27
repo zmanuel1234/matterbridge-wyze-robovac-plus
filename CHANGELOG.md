@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0 - 2026-12-27
+
+- Older cleans on the status page: "Show more" under the recent cleans gets 15 more at a time, with their maps, as far back as Wyze gives them. Wyze is asked only when you tap it.
+
 ## 1.9.0 - 2026-12-27
 
 Maps of past cleans on the status page.

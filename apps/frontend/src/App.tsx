@@ -1,19 +1,19 @@
 // The plugin's status page in Matterbridge: read-only, the vacuum's state, from
 // GET api/vacuum every few seconds while the page is visible, and GET api/run-map for the map of
-// a past clean when it is opened. Based on Luligu's
+// a past clean when it is opened, and GET api/cleans for older ones when asked. Based on Luligu's
 // matterbridge-plugin-template frontend (header, theme button, theme handling).
 import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
 import CheckIcon from '@mui/icons-material/Check';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { Alert, Box, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, CssBaseline, IconButton, Tooltip, Typography } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
+import type { OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, isOut, lastKnown, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
+import { agoText, areaText, faultText, cleansOnPage, isOut, lastKnown, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -209,8 +209,34 @@ function CleanMap({ startedAt, when }: { startedAt: number; when: string }) {
   );
 }
 
-function RecentCleans({ records, totals, now }: { records: VacuumRecord[]; totals: VacuumTotals | null; now: number }) {
+function RecentCleans({ records: latest, totals, now }: { records: VacuumRecord[]; totals: VacuumTotals | null; now: number }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [kept, setKept] = useState<VacuumRecord[]>([]);   // see cleansOnPage
+  const [more, setMore] = useState<'ask' | 'loading' | 'failed' | 'end'>('ask');
+  const { records, more: moreShown, mayHaveMore, endNote } = cleansOnPage(kept, latest, more === 'end', totals);
+  const status = useRef<HTMLParagraphElement>(null);
+  const buttonHadFocus = useRef(false);
+  useEffect(() => {
+    // The button goes away with the last ones: the keyboard goes on from here, not from the top of the page.
+    if (!mayHaveMore && buttonHadFocus.current) status.current?.focus({ preventScroll: true });
+    buttonHadFocus.current = false;
+  }, [mayHaveMore]);
+  const showMore = async () => {
+    if (more === 'loading') return;
+    setMore('loading');
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}api/cleans?before=${records.at(-1)?.startedAt}`, { headers: { Accept: 'application/json' } });
+      // The plugin was restarted and doesn't know this clean: the next try goes on from the latest ones.
+      if (response.status === 404) setKept([]);
+      const { records: older } = response.ok ? ((await response.json()) as OlderCleans) : { records: null };
+      if (older === null) throw new Error('no answer');
+      buttonHadFocus.current = document.activeElement?.id === 'show-more';
+      setKept(mergeCleans(records, older));
+      setMore(older.length > 0 ? 'ask' : 'end');
+    } catch {
+      setMore('failed');
+    }
+  };
   const cell = { p: 0, py: 1.25, borderTop: 1, borderColor: 'divider', fontWeight: 400 } as const;
   const number = { ...cell, pl: 1.5, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const head = { p: 0, pb: 0.75, fontSize: '0.8125rem', fontWeight: 400, color: 'text.secondary', textAlign: 'left' } as const;
@@ -261,6 +287,19 @@ function RecentCleans({ records, totals, now }: { records: VacuumRecord[]; total
           })}
         </tbody>
       </Box>
+      {mayHaveMore && (
+        <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.5 }}>
+          {/* Stays focusable while loading, so the keyboard doesn't lose its place. */}
+          <Button id="show-more" onClick={() => void showMore()} aria-disabled={more === 'loading'} sx={{ minHeight: 44, ml: -1, textTransform: 'none', fontSize: '1rem' }}>
+            {more === 'loading' ? 'Getting more from Wyze…' : 'Show more'}
+          </Button>
+        </Box>
+      )}
+      <Typography component="p" role="status" ref={status} tabIndex={-1} sx={more === 'failed' || endNote ? { pb: 1.25, fontSize: '0.875rem', outline: 'none' } : SR_ONLY}>
+        {more === 'failed' ? "Couldn't get more. Try again."
+          : endNote ? 'Wyze gives no older ones.'
+          : moreShown ? `${records.length} cleans shown` : ''}
+      </Typography>
       {totals !== null && (
         <Typography component="p" sx={{ pt: 1.25, borderTop: 1, borderColor: 'divider', fontSize: '0.875rem', color: 'text.secondary' }}>
           {totalsText(totals, navigator.language)}

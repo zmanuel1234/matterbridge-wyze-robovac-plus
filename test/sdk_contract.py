@@ -111,9 +111,24 @@ class RecordsVenus(VenusServiceClient):
 
 
 BASE._venus_client = lambda self: RecordsVenus(token="t")
-got = getVacuumRecords.fetch(FakeVacuums(), "m", 5)
+got = getVacuumRecords.records_of(getVacuumRecords.ask(FakeVacuums(), "m", 5))
 need([r["cleanSize"] for r in got] == [2880], f"cleaning records read as {got!r}")
 need((asked.get("did"), asked.get("count")) == ("m", 5) and abs(asked.get("last_time", 0) / 1000 - time.time()) < 60, f"cleaning records asked with {asked!r}")
+getVacuumRecords.older(FakeVacuums(), "m", 5, 1767200401)
+need((asked.get("count"), asked.get("last_time")) == (6, 1767200401000), f"older cleaning records asked with {asked!r}")
+
+
+# Wyze ignores the time and refuses more than 20 at once: what 20 give.
+def picky(vacuums, mac, limit, before=None):
+    if limit > 20:
+        raise RuntimeError("too many")
+    return SimpleNamespace(data={"data": {"data": [{"timeBegin": 100 - i} for i in range(limit)]}})
+
+
+real_ask, getVacuumRecords.ask = getVacuumRecords.ask, picky
+got = getVacuumRecords.older(None, "m", 15, 96)
+getVacuumRecords.ask = real_ask
+need([r["timeBegin"] for r in got] == list(range(95, 80, -1)), f"older records without paging read as {got!r}")
 
 version = getattr(getattr(wyze_sdk, "version", None), "__version__", "?")
 if problems:

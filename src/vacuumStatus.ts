@@ -54,6 +54,11 @@ export interface VacuumTotals {
   squareMetres: number;
 }
 
+/** GET api/cleans?before=<startedAt of the oldest one shown>: the cleans before it, newest first; none if there are no more, null if Wyze didn't say. */
+export interface OlderCleans {
+  records: VacuumRecord[] | null;
+}
+
 /** GET api/run-map?started=<startedAt of a record>: the picture (PNG or JPEG) as base64, or null if Wyze gives none. */
 export interface RunMap {
   picture: string | null;
