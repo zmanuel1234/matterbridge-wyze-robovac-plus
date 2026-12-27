@@ -65,7 +65,21 @@ export function minutesText(minutes: number): string {
 
 /** An area in square feet where those are used (browser language of the US, Liberia or Myanmar), else in square metres. */
 export function areaText(squareMetres: number, language: string): string {
-  return /-(US|LR|MM)\b/i.test(language) ? `${Math.round(squareMetres * 10.7639)} sq ft` : `${squareMetres < 10 ? squareMetres.toFixed(1) : Math.round(squareMetres)} m²`;
+  return /-(US|LR|MM)\b/i.test(language) ? `${Math.round(squareMetres * 10.7639)} sq ft` : `${squareMetres > 0 && squareMetres < 10 ? squareMetres.toFixed(1) : Math.round(squareMetres)} m²`;
+}
+
+/** When a clean started: "Today, 21:01", "Yesterday, …", a weekday within the last week, else the date; the time as the browser's language writes it. */
+export function whenText(startedAt: number, now: number, language: string): string {
+  const start = new Date(startedAt);
+  const today = new Date(now);
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());   // whole days, also when the clocks change
+  const days = Math.round((midnight(today) - midnight(start)) / 86_400_000);
+  const day =
+    days === 0 ? 'Today'
+    : days === 1 ? 'Yesterday'
+    : days > 1 && days < 7 ? start.toLocaleDateString('en', { weekday: 'long' })
+    : start.toLocaleDateString('en', { day: 'numeric', month: 'short', ...(start.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
+  return `${day}, ${start.toLocaleTimeString(language, { timeStyle: 'short' })}`;
 }
 
 /** "1.7.0 (GitHub release v1.7.0, commit …)" as the version and the rest, without its brackets. */

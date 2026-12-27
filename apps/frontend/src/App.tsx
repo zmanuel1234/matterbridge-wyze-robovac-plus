@@ -9,9 +9,9 @@ import { Alert, Box, Container, CssBaseline, IconButton, Tooltip, Typography } f
 import { ThemeProvider } from '@mui/material/styles';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { VacuumClean, VacuumPart, VacuumReady, VacuumStatus } from '../../../src/vacuumStatus.js';
+import type { VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, lastKnown, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote } from './view.ts';
+import { agoText, areaText, faultText, lastKnown, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -154,6 +154,34 @@ function CleanFigures({ clean }: { clean: VacuumClean }) {
   );
 }
 
+function RecentCleans({ records, now }: { records: VacuumRecord[]; now: number }) {
+  const cell = { p: 0, py: 1.25, borderTop: 1, borderColor: 'divider', fontWeight: 400 } as const;
+  const number = { ...cell, pl: 1.5, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
+  const head = { p: 0, pb: 0.75, fontSize: '0.8125rem', fontWeight: 400, color: 'text.secondary', textAlign: 'left' } as const;
+  return (
+    <Section title="Recent cleans">
+      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <Box component="th" scope="col" sx={head}>Started</Box>
+            <Box component="th" scope="col" sx={{ ...head, textAlign: 'right' }}>Time</Box>
+            <Box component="th" scope="col" sx={{ ...head, textAlign: 'right' }}>Area</Box>
+          </tr>
+        </thead>
+        <tbody>
+          {records.map((r) => (
+            <tr key={r.startedAt}>
+              <Box component="th" scope="row" sx={{ ...cell, textAlign: 'left' }}>{whenText(r.startedAt, now, navigator.language)}</Box>
+              <Box component="td" sx={number}>{r.minutes === null ? '–' : minutesText(r.minutes)}</Box>
+              <Box component="td" sx={number}>{r.squareMetres === null ? '–' : areaText(r.squareMetres, navigator.language)}</Box>
+            </tr>
+          ))}
+        </tbody>
+      </Box>
+    </Section>
+  );
+}
+
 function Parts({ parts }: { parts: VacuumPart[] }) {
   return (
     <Section title="Parts">
@@ -234,8 +262,8 @@ function Rooms({ status }: { status: VacuumReady }) {
 }
 
 function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
-  // While it is on a run the rooms matter most; on its dock, the parts. The recent cleans and the
-  // map to come go in the first column, after what is there now.
+  // While it is on a run the rooms matter most; on its dock, the recent cleans and the
+  // parts. The map to come goes in the first column, after the clean's figures.
   const inRun = ['cleaning', 'paused', 'returning', 'error'].includes(status.state);
   const parts = status.parts.length > 0 && <Parts parts={status.parts} />;
   const rooms = <Rooms status={status} />;
@@ -254,6 +282,7 @@ function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
           </Alert>
         )}
         {status.clean !== null && <CleanFigures clean={status.clean} />}
+        {!inRun && status.records.length > 0 && <RecentCleans records={status.records} now={now} />}
       </Box>
       <Box sx={{ display: 'grid', gap: 3.5 }}>
         {inRun ? rooms : parts}

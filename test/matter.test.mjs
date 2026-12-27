@@ -121,7 +121,7 @@ test('a Wyze fault shows as a Home error, but not once docked', async () => {
 test('status page: GET api/vacuum shows what Home shows; nothing else is served', async () => {
   const page = () => p.onFetch('GET', 'vacuum');
   // Exactly these fields: no setting, login detail or token can be part of the answer.
-  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'runMode', 'state', 'suction', 'version'];
+  const KEYS = ['battery', 'charging', 'checkedAt', 'clean', 'fault', 'floors', 'parts', 'problem', 'ready', 'records', 'runMode', 'state', 'suction', 'version'];
 
   await poll({ mode: 'SWEEPING', battery: 80, charging: false, suction: 'quiet', fault: null });
   let s = await page();
@@ -253,6 +253,50 @@ test("status page: the last clean's figures stay out when cleans follow each oth
   p.newRoomsSelected = true;
   await p.doSweeping();
   assert.equal(await clean({ mode: 'SWEEPING' }), null);
+  await poll({ mode: 'IDLE', battery: 90, charging: true });
+});
+
+test('status page: recent cleans, read once at startup and after each clean, a few times at most', async () => {
+  const page = async () => (await p.onFetch('GET', 'vacuum')).records;
+  const asked = () => W.events().filter((e) => e === 'records').length;
+  const rec = (timeBegin, cleanTime, cleanSize) => ({ timeBegin, cleanTime, cleanSize, model: 'secret' });
+  await poll({ mode: 'IDLE', battery: 100, charging: true, clean_time: 5, clean_size: 500, records: null });
+  Object.assign(p, { records: undefined, recordsTries: 3 });
+  assert.deepEqual(await page(), []);
+  await p.refreshRecords();
+  assert.deepEqual([await page(), p.recordsTries], [[], 0], 'none yet is an answer too');
+  await poll();
+  assert.equal(p.recordsTries, 0, 'docked and nothing new');
+
+  // A clean: due once back, and asked again until Wyze lists it.
+  await poll({ mode: 'SWEEPING', charging: false });
+  assert.equal(p.recordsTries, 0, 'not during it');
+  await poll({ mode: 'IDLE', charging: true, clean_time: 24, clean_size: 2880 });
+  assert.equal(p.recordsTries, 3);
+  await p.refreshRecords();
+  assert.equal(p.recordsTries, 2);
+  W.set({ records: [rec(1767100000, 1, null), rec(1767200400, 24, 2880), rec(0, 9, 9), rec('x', 9, 9)] });
+  await p.refreshRecords();
+  assert.deepEqual(await page(), [{ startedAt: 1767200400000, minutes: 24, squareMetres: 28.8 }, { startedAt: 1767100000000, minutes: 1, squareMetres: null }]);
+  assert.equal(p.recordsTries, 0);
+
+  // One that came and went between two checks; Wyze fails: the old list stays.
+  await poll({ clean_time: 2, clean_size: 100, records_error: true });
+  assert.equal(p.recordsTries, 3);
+  await p.refreshRecords();
+  assert.deepEqual([(await page()).length, p.recordsTries], [2, 2]);
+  W.set({ records_error: false });
+
+  // The status loop asks, and stops after the tries it has.
+  delete p.startStatusLoop;
+  const before = asked();
+  p.stopping = false;
+  const loop = p.startStatusLoop();
+  for (let i = 0; i < 5; i++) { await sleep(1300); p.pokeStatusLoop = true; }
+  p.stopping = true;
+  await loop;
+  p.stopping = false;
+  assert.equal(asked() - before, 2);
   await poll({ mode: 'IDLE', battery: 90, charging: true });
 });
 

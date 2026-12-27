@@ -12,6 +12,8 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   parts               optional {"filter": hours used, ...} (filter, side_brush, main_brush)
   clean_time,         the running clean's (or last one's) minutes and hundredths of a square
   clean_size          metre; like the real wyze-sdk, only in the raw device entry info() fills
+  records             optional cleaning history as Wyze sends it: [{"timeBegin": s, "cleanTime": min, "cleanSize": ...}]
+  records_error       true: reading it fails
   maps                optional [{"name": floor, "rooms": [...]}, ...]; like the real
                       wyze-sdk, "rooms": null and a null floor or room name give None
   no_current_map      true: info() has current_map None
@@ -83,6 +85,17 @@ def _rooms(map_index, m):   # None, as wyze-sdk gives for a map without room seg
 class _Vacuums:
     def __init__(self, client):
         self.c = client
+
+    def _venus_client(self):
+        return self
+
+    def get_sweep_records(self, did, keys, limit, since):
+        self.c._check()
+        _log("records")
+        d = _st()
+        if d.get("records_error"):
+            raise WyzeApiError("records unavailable (test)", {"code": 3})
+        return NS(data={"data": {"data": d.get("records")}})
 
     def _list_vacuums(self):
         return [{"mac": VACUUM_MAC, "product_model": "JA_RO2"}]

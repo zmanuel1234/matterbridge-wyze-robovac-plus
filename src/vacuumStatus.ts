@@ -39,6 +39,12 @@ export interface VacuumClean {
   squareMetres: number | null;
 }
 
+/** A past clean from Wyze's cleaning history; a figure Wyze doesn't give is null. */
+export interface VacuumRecord extends VacuumClean {
+  /** When it started (ms since 1970). */
+  startedAt: number;
+}
+
 interface Common {
   /** The plugin's version and release, as in its first log line. */
   version: string;
@@ -70,6 +76,8 @@ export interface VacuumReady extends Common {
   clean: VacuumClean | null;
   /** Empty if Wyze reports none. */
   parts: VacuumPart[];
+  /** The latest cleans, newest first; empty while not read yet or if there are none. */
+  records: VacuumRecord[];
 }
 
 export type VacuumStatus = VacuumNotReady | VacuumReady;

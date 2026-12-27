@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0 - 2026-12-27
+
+Recent cleans on the status page.
+
+- While no clean is running, the page lists the last five cleans from Wyze's cleaning history: when each started, its time and its area.
+- The list is read once when the plugin starts and after each clean (up to three requests, until Wyze lists it), never because the page is open.
+
 ## 1.7.0 - 2026-12-27
 
 A new layout for the status page, with the parts to replace and the current clean.
