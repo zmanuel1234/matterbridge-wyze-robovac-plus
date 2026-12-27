@@ -1,12 +1,16 @@
 # Prints "mode:battery_percent:is_charging:fault_name:suction:online:online_since:work_status:
-# parts:clean_time:clean_size" for the vacuum, on one line, e.g.
-# "VacuumMode.IDLE:87:True:None:quiet:True:1762149273:DOCKED:filter,12,150;main_brush,12,300:24:2880"
+# parts:clean_time:clean_size:room<TAB>floor" for the vacuum, on one line, e.g.
+# "VacuumMode.CLEANING:87:False:None:quiet:True:1762149273:CLEANING:filter,12,150;main_brush,12,300:24:2880:Kitchen<TAB>Main"
 # (fault_name / suction / work_status are None when not reported; online is None and online_since
 # empty when Wyze doesn't say). parts: name, hours used and hours it lasts, for each part reported.
 # clean_time (minutes) and clean_size (hundredths of a square metre) are the running clean's, or the
 # last one's while there is none; empty when not reported. While the vacuum is offline, Wyze still reports its last known mode and battery.
+# room is the one the vacuum is in while it cleans, worked out from its position and the map; empty
+# when unknown or while it only drives. It comes last, as room and floor names may contain ':'.
 # work_status tells the two meanings of mode IDLE apart: DOCKED, or STANDBY somewhere in the house.
-from wyze_auth import run, fail, cli, find_vacuum_mac
+import struct
+
+from wyze_auth import run, fail, cli, clean_name, find_vacuum_mac
 
 
 def _suction(vacuum):
@@ -86,6 +90,22 @@ def _clean_figure(raw, *names):
     return ""
 
 
+def _room(raw):
+    """'room<TAB>floor' as getVacuumFloors names them. Both the position and the map are in Wyze's
+    answers to every status check already: no extra request."""
+    from getVacuumLiveMap import room_at   # here, as those helpers use this one
+
+    place, current = raw.get("current_position"), raw.get("current_map")
+    place = place[-1] if isinstance(place, list) and place else place
+    if not isinstance(place, dict) or not isinstance(current, dict) or _whole(place.get("is_show")) == 0:
+        return ""
+    try:
+        room = clean_name(room_at(current.get("map"), float(place.get("x")), float(place.get("y"))))
+    except (TypeError, ValueError, OverflowError, struct.error):
+        return ""   # never a reason for the status check to fail
+    return f"{room}\t{clean_name(current.get('user_map_name') or current.get('mapName'))}" if room else ""
+
+
 def main(args):
     if len(args) != 1:
         fail("USAGE: getVacuumStatus.py robovac_nickname")
@@ -99,7 +119,7 @@ def main(args):
         online, since = _online(vacuum)
         print(f"{vacuum.mode}:{vacuum.voltage}:{vacuum.is_charging}:{fault}:{_suction(vacuum)}:{online}:{since}"
               f":{work_status(vacuum)}:{_parts(vacuum)}"
-              f":{_clean_figure(raw, 'clean_time', 'cleanTime')}:{_clean_figure(raw, 'clean_size', 'cleanSize')}")
+              f":{_clean_figure(raw, 'clean_time', 'cleanTime')}:{_clean_figure(raw, 'clean_size', 'cleanSize')}:{_room(raw)}")
 
     run(body)
 

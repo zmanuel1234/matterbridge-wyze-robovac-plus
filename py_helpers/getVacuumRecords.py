@@ -1,7 +1,8 @@
 # Prints the vacuum's latest cleans (with "before": the latest of those started before that time, in
-# seconds since the epoch), newest first, one per line: "started:minutes:clean_size:map",
-# e.g. "1767200400:24:2880:1" (seconds since the epoch, minutes, hundredths of a square metre, 1 if
-# there is a map picture; the last three are empty when not reported). Then the totals of all cleans
+# seconds since the epoch), newest first, one per line:
+# "started:minutes:clean_size:map:what:how", e.g. "1767200400:24:2880:1:Whole home:Manual" (seconds
+# since the epoch, minutes, hundredths of a square metre, 1 if there is a map picture, what was
+# cleaned, how it was started; all but the first are empty when not reported). Then the totals of all cleans
 # ever, if reported: "total:cleans:minutes:clean_size". One Wyze request, given up after a few
 # seconds: commands from Home wait for it, and wyze-sdk itself sets no time limit.
 import contextlib
@@ -63,6 +64,16 @@ def ask(vacuums, device_mac, limit, before=None):
         since=datetime.datetime.now() if before is None else datetime.datetime.fromtimestamp(before))
 
 
+def _text(value):
+    """One of Wyze's short texts, without what separates the fields here."""
+    return " ".join(value.replace(":", " ").split())[:40] if isinstance(value, str) else ""
+
+
+def kind_of(record):
+    """What was cleaned, in the words of the Home app where the type is known, else Wyze's own."""
+    return {2: "Whole home", 9: "Chosen rooms"}.get(_whole(record.get("cleanType"))) or _text(record.get("cleanTypeText"))
+
+
 def started(record):
     return _whole(record.get("timeBegin")) or 0
 
@@ -98,7 +109,8 @@ def main(args):
             if start:
                 figures = [_whole(record.get(k)) for k in ("cleanTime", "cleanSize")]
                 picture = "1" if record.get("map_img_big_url") else None
-                lines.append((start, ":".join("" if f is None else str(f) for f in [start, *figures, picture])))
+                kind = [kind_of(record), _text(record.get("launchTypeText"))]
+                lines.append((start, ":".join("" if f is None else str(f) for f in [start, *figures, picture, *kind])))
         for _, line in sorted(lines, reverse=True)[:limit]:
             print(line)
         totals = totals_of(answer)

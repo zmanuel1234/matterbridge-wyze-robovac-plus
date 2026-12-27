@@ -14,7 +14,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 
 import type { LiveMap, LiveMapAnswer, OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, cleansOnPage, isOut, lastKnown, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
+import { agoText, areaText, faultText, cleansOnPage, isOut, kindText, lastKnown, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -256,6 +256,12 @@ function RecentCleans({ records: latest, totals, now }: { records: VacuumRecord[
           {records.map((r) => {
             const when = whenText(r.startedAt, now, navigator.language);
             const shown = r.map && open === r.startedAt;
+            const about = kindText(r);
+            const kind = about !== '' && (
+              <Box component="span" sx={{ display: 'block', fontSize: '0.8125rem', color: 'text.secondary' }}>
+                {about}
+              </Box>
+            );
             const toggle = () => setOpen(shown ? null : r.startedAt);
             return (
               <Fragment key={r.startedAt}>
@@ -269,9 +275,10 @@ function RecentCleans({ records: latest, totals, now }: { records: VacuumRecord[
                         <span>
                           {when}
                           <Box component="span" sx={SR_ONLY}>, map</Box>
+                          {kind}
                         </span>
                       </Box>
-                    ) : when}
+                    ) : <>{when}{kind}</>}
                   </Box>
                   <Box component="td" sx={number}>{r.minutes === null ? '–' : minutesText(r.minutes)}</Box>
                   <Box component="td" sx={number}>{r.squareMetres === null ? '–' : areaText(r.squareMetres, navigator.language)}</Box>

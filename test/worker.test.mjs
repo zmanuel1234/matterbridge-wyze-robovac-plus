@@ -24,7 +24,7 @@ after(() => { workers.forEach((w) => w.stop()); W.cleanup(); });
 test('status with parts and the clean\'s time and area; unusable figures are left out', async () => {
   W.set({ parts: { filter: 12, side_brush: '7', main_brush: -1 }, clean_time: 24, clean_size: 'x' });
   const r = await worker().request('getVacuumStatus', [NICK]);
-  assert.equal(r.stdout, 'VacuumMode.IDLE:90:True:None:None:None::None:filter,12,150;side_brush,7,200:24:\n');
+  assert.equal(r.stdout, 'VacuumMode.IDLE:90:True:None:None:None::None:filter,12,150;side_brush,7,200:24::\n');
   W.set({ parts: null, clean_time: null, clean_size: null });
 });
 
@@ -33,7 +33,7 @@ test('recent cleans: only as many as asked, newest first; a slow or odd answer i
   const w = worker();
   const ask = () => w.request('getVacuumRecords', [NICK, '2']);
   W.set({ records: [1, 3, 2].map((t) => ({ timeBegin: t, cleanTime: t, cleanSize: 100 })) });
-  assert.deepEqual(await ask(), { ok: true, stdout: '3:3:100:\n2:2:100:\n', stderr: '' });
+  assert.deepEqual(await ask(), { ok: true, stdout: '3:3:100:::\n2:2:100:::\n', stderr: '' });
   W.set({ records_hold: 8 });
   const began = Date.now();
   assert.match((await ask()).stderr, /no answer within 1 s/);
@@ -89,6 +89,29 @@ test('position: in metres, y downwards; "none" when Wyze gives none', async () =
   }
 });
 
+test('room: worked out from the position and the map in every status check', async () => {
+  const w = worker();
+  const at = async (x, y, more = {}) => {
+    W.set({ position: [{ x, y, task_id: 1, pose_id: 1, is_show: 1, ...more.position }], live_map: more.map === undefined ? wyzeMap() : more.map, live_map_name: more.floor ?? 'Main Floor' });
+    const r = await w.request('getVacuumStatus', [NICK]);
+    assert.equal(r.ok, true, r.stderr);
+    return r.stdout.trimEnd().split(':').slice(11).join(':');
+  };
+  assert.equal(await at(1, 1), 'Kitchen\tMain Floor');
+  assert.equal(await at(3, 1, { floor: ' Up:  stairs ' }), 'Den\tUp: stairs');
+  assert.equal(await at(0.02, 1), 'Kitchen\tMain Floor', 'on the wall');
+  assert.equal(await at(3.65, 1.85), 'Den\tMain Floor', 'by the corner not explored');
+  assert.equal(await at(1, 1, { position: { is_show: 0 } }), '', 'only driving');
+  assert.equal(await at(-0.9, -0.9), '', 'outside');
+  for (const [x, y] of [[-500, 1], [500, 1], [null, 1], ['nan', 1], ['inf', 1]]) {
+    assert.equal(await at(x, y), '', `${x}`);
+  }
+  assert.equal(await at(1, 1, { map: null }), '');
+  assert.equal(await at(1, 1, { map: 'nonsense' }), '');
+  W.set({ position: null });
+  assert.match((await w.request('getVacuumStatus', [NICK])).stdout, /::\n$/);
+});
+
 test('map of a past clean: a picture only, not too large, over https, and its link is never shown', async () => {
   process.env.WYZE_RECORDS_TIME_LIMIT = '1';
   const link = 'https://maps.example/plan?signature=secret';
@@ -127,19 +150,19 @@ test('map of a past clean: a picture only, not too large, over https, and its li
 
 test('status, refused command, unknown command, usage error', async () => {
   const w = worker();
-  assert.deepEqual(await w.request('getVacuumStatus', [NICK]), { ok: true, stdout: 'VacuumMode.IDLE:90:True:None:None:None::None:::\n', stderr: '' });
+  assert.deepEqual(await w.request('getVacuumStatus', [NICK]), { ok: true, stdout: 'VacuumMode.IDLE:90:True:None:None:None::None::::\n', stderr: '' });
   assert.deepEqual(await w.request('vacuumPauseSweep', [NICK]), { ok: false, stdout: '', stderr: 'RoboVac is docked (not sweeping)....' });
   assert.equal((await w.request('nope', [])).stderr, "Unknown helper command 'nope'");
   assert.match((await w.request('vacuumSetSuction', ['x'])).stderr, /^USAGE: vacuumSetSuction.py/);
   W.set({ suction: 'quiet', battery: 42 });
-  assert.equal((await w.request('getVacuumStatus', [NICK])).stdout, 'VacuumMode.IDLE:42:True:None:quiet:None::None:::\n');
+  assert.equal((await w.request('getVacuumStatus', [NICK])).stdout, 'VacuumMode.IDLE:42:True:None:quiet:None::None::::\n');
   // Wyze's connection state and when it last changed (seconds since the epoch)
   W.set({ online: false, online_since: 1762149619 });
-  assert.equal((await w.request('getVacuumStatus', [NICK])).stdout, 'VacuumMode.IDLE:42:True:None:quiet:False:1762149619:None:::\n');
+  assert.equal((await w.request('getVacuumStatus', [NICK])).stdout, 'VacuumMode.IDLE:42:True:None:quiet:False:1762149619:None::::\n');
   W.set({ online: true });
-  assert.match((await w.request('getVacuumStatus', [NICK])).stdout, /:quiet:True:1762149619:None:::\n$/);
+  assert.match((await w.request('getVacuumStatus', [NICK])).stdout, /:quiet:True:1762149619:None::::\n$/);
   W.set({ online: null });   // reported without a value: unknown, treated as online
-  assert.match((await w.request('getVacuumStatus', [NICK])).stdout, /:quiet:None::None:::\n$/);
+  assert.match((await w.request('getVacuumStatus', [NICK])).stdout, /:quiet:None::None::::\n$/);
 });
 
 test('a warning logged by wyze-sdk does not turn a successful command into a failure', async () => {

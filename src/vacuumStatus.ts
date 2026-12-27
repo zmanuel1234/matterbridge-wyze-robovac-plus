@@ -15,7 +15,7 @@ export interface VacuumRoom {
   name: string;
   /** Picked in Home for the next (or current) run. */
   selected: boolean;
-  /** The only room of the run started from Home. Never set for a run of several rooms: Wyze doesn't say which one it is in. */
+  /** The room being cleaned: the only one of a run started from Home, else the one the vacuum was in at the last status check. */
   current: boolean;
 }
 
@@ -45,6 +45,9 @@ export interface VacuumRecord extends VacuumClean {
   startedAt: number;
   /** Whether Wyze has a map picture of it (see RunMap). */
   map: boolean;
+  /** What was cleaned ("Whole home", "Chosen rooms" or Wyze's own words) and how it was started ("Manual"); empty if Wyze doesn't say. */
+  kind: string;
+  startedBy: string;
 }
 
 /** All cleans ever, as Wyze counts them. */

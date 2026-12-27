@@ -49,7 +49,7 @@ test("a clean's time and area, the area in the units of the browser's language",
 });
 
 test('recent cleans: listed except while the vacuum is out', () => {
-  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1, map: false }];
+  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1, map: false, kind: '', startedBy: '' }];
   const shown = (Object.keys(STATUS) as VacuumState[]).filter((state) => recordsShown({ state, records }).length > 0);
   assert.deepEqual(shown.sort(), ['charging', 'docked', 'offline', 'stopped', 'unknown', 'unreachable']);
 });
@@ -67,13 +67,13 @@ test('when a clean started: by calendar day, not by hours', () => {
 });
 
 test('lists of cleans as one: each once, newest first, the newer details kept', () => {
-  const clean = (startedAt: number, minutes = 1) => ({ startedAt, minutes, squareMetres: 1, map: true });
+  const clean = (startedAt: number, minutes = 1) => ({ startedAt, minutes, squareMetres: 1, map: true, kind: '', startedBy: '' });
   assert.deepEqual(mergeCleans([clean(5), clean(3)], [clean(6), clean(5, 2)], [clean(1)]), [clean(6), clean(5, 2), clean(3), clean(1)]);
   assert.deepEqual(mergeCleans([], []), []);
 });
 
 test('the list of cleans on the page: goes on from the older ones, without gaps', () => {
-  const list = (...starts: number[]) => starts.map((startedAt) => ({ startedAt, minutes: 1, squareMetres: 1, map: true }));
+  const list = (...starts: number[]) => starts.map((startedAt) => ({ startedAt, minutes: 1, squareMetres: 1, map: true, kind: '', startedBy: '' }));
   const totals = (cleans: number) => ({ cleans, minutes: 1, squareMetres: 1 });
   const at = (...args: Parameters<typeof cleansOnPage>) => {
     const { records, ...rest } = cleansOnPage(...args);

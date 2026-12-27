@@ -283,7 +283,7 @@ test('recent cleans: a fresh plugin asks at its first check, once if the last cl
   assert.deepEqual([fresh.records, fresh.recordsTries], [undefined, 3]);
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(4, { ...DOCKED, clean_time: 24, clean_size: 2880, records: [rec(100, 1, null), rec(200, 24, 2880), rec(0, 9, 9), rec('x', 9, 9)] }), 1);
-  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8, map: false }, { startedAt: 100000, minutes: 1, squareMetres: null, map: false }]);
+  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8, map: false, kind: '', startedBy: '' }, { startedAt: 100000, minutes: 1, squareMetres: null, map: false, kind: '', startedBy: '' }]);
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(4, { records: [] }), 1, 'none yet is an answer too');
   assert.deepEqual(await records(), []);
@@ -501,6 +501,15 @@ test('live map: Wyze is asked only while the page asks, during a clean, and not 
   assert.equal(await p.onFetch('POST', 'live-map'), undefined);
 });
 
+test('recent cleans: what was cleaned and how it was started', async () => {
+  Object.assign(p, RECORDS_AT_START);
+  const kinds = [{ cleanType: 2, cleanTypeText: 'House Vacuuming', launchTypeText: 'Manual' }, { cleanType: 9, launchTypeText: null },
+    { cleanType: 77, cleanTypeText: ' Spot:\n cleaning ', launchTypeText: 'Timer: 7:30' }, { cleanTypeText: 5 }];
+  await rounds(1, { ...DOCKED, records: kinds.map((k, i) => ({ ...rec(900 - i, 1, 100), ...k })) });
+  assert.deepEqual((await p.onFetch('GET', 'vacuum')).records.map((r) => [r.kind, r.startedBy]),
+    [['Whole home', 'Manual'], ['Chosen rooms', ''], ['Spot cleaning', 'Timer 7 30'], ['', '']]);
+});
+
 test('older cleans: 15 at a time before one the page has, with their maps, to the end', async () => {
   const LINK = 'https://maps.example/old';
   const all = Array.from({ length: 36 }, (_, i) => ({ ...rec(1_700_000_000 + i * 100_000, i + 1, 100), map_img_big_url: LINK }));
@@ -515,7 +524,7 @@ test('older cleans: 15 at a time before one the page has, with their maps, to th
     assert.equal(await p.onFetch('POST', 'cleans', { before: String(start(31)) }), undefined);
     const second = await older(start(31));
     assert.deepEqual(second.map((r) => r.startedAt), Array.from({ length: 15 }, (_, i) => start(30 - i)), String(how));
-    assert.deepEqual(Object.keys(second[0]).sort(), ['map', 'minutes', 'squareMetres', 'startedAt']);
+    assert.deepEqual(Object.keys(second[0]).sort(), ['kind', 'map', 'minutes', 'squareMetres', 'startedAt', 'startedBy']);
     const third = await older(start(16));
     assert.deepEqual(third.map((r) => r.startedAt), Array.from({ length: 15 }, (_, i) => start(15 - i)));
     assert.deepEqual((await older(start(1))).map((r) => r.startedAt), [start(0)]);
@@ -804,6 +813,63 @@ test('resume of a paused room run: resumes it even with rooms just picked in Hom
   p.newRoomsSelected = false;
   await docked();
   assert.equal(dev.state.serviceArea.currentArea, null, 'no current room once docked');
+});
+
+test('the room being cleaned: worked out at each status check, for Home and the page', async () => {
+  await docked();
+  const area = () => dev.state.serviceArea.currentArea;
+  const shown = async () => (await p.onFetch('GET', 'vacuum')).floors.flatMap((f) => f.rooms.filter((r) => r.current).map((r) => `${r.name}, ${f.name}`));
+  const id = (room, floor) => p.supportedAreas.find((a) => p.roomFullName(a.areaId) === room && p.floorFullName(a.mapId) === floor).areaId;
+  const clean = { mode: 'SWEEPING', charging: false, live_map: wyzeMap({ rooms: [['Kitchen', 1, 1], ['Den: East', 3, 1]] }), live_map_name: 'Main Floor' };
+  const at = (x, is_show = 1) => ({ position: [{ x, y: 1, task_id: 5, pose_id: 1, is_show }] });
+
+  // Started in the Wyze app.
+  await poll({ ...clean, ...at(1) });
+  assert.deepEqual([area(), await shown()], [id('Kitchen', 'Main Floor'), ['Kitchen, Main Floor']]);
+  await poll(at(3));
+  assert.deepEqual([area(), await shown()], [id('Den: East', 'Main Floor'), ['Den: East, Main Floor']]);
+  await poll(at(1, 0));
+  assert.deepEqual(await shown(), ['Den: East, Main Floor'], 'only driving through the kitchen');
+  await poll({ mode: 'PAUSE', position: null });
+  assert.deepEqual([area(), await shown()], [id('Den: East', 'Main Floor'), ['Den: East, Main Floor']], 'paused there');
+  await poll({ mode: 'SWEEPING', live_map_name: 'Up: stairs', ...at(1) });
+  assert.equal(area(), id('Kitchen', 'Up: stairs'), 'the kitchen on the other floor');
+  await poll({ live_map_name: 'Renamed', ...at(1) });
+  assert.equal(area(), id('Kitchen', 'Up: stairs'), 'two kitchens, unknown floor: no guess');
+  await poll(at(3));
+  assert.equal(area(), id('Den: East', 'Main Floor'), 'only one floor has it');
+  await poll({ mode: 'RETURNING_TO_CHARGE', ...at(1) });
+  assert.deepEqual([area(), await shown()], [null, []], 'on its way home');
+  await docked();
+  assert.deepEqual([area(), await shown()], [null, []]);
+
+  // One room started from Home: a step into the next room doesn't count.
+  await runModeCommand(RUN.den);
+  await waitForEvent('sweep');
+  assert.deepEqual(await shown(), ['Den: East, Main Floor']);
+  p.commandGraceUntil = 0;
+  await poll({ ...clean, ...at(1) });
+  assert.deepEqual([area(), await shown()], [id('Den: East', 'Main Floor'), ['Den: East, Main Floor']]);
+  await docked();
+
+  // Several rooms from Home: the first one picked, until the vacuum is known to be in one.
+  await dev.commandHandler.executeHandler('selectAreas', { request: { newAreas: [2, 4] } });
+  await p.doSweeping();
+  assert.deepEqual([area(), await shown()], [2, []]);
+  await poll({ ...clean, ...at(3) });
+  assert.deepEqual(await shown(), [], 'not from an answer older than the command');
+  p.commandGraceUntil = 0;
+  await poll();
+  assert.deepEqual([area(), await shown()], [4, ['Den: East, Main Floor']]);
+
+  // Never a room Home doesn't list.
+  const areas = p.supportedAreas;
+  p.supportedAreas = areas.filter((a) => a.areaId !== 2);
+  await poll({ live_map_name: 'Main Floor', ...at(1) });
+  p.supportedAreas = areas;
+  assert.ok([4, id('Kitchen', 'Up: stairs')].includes(area()));
+  W.set({ position: null, live_map: null });
+  await docked();
 });
 
 test('two starts in quick succession send one run', async () => {
