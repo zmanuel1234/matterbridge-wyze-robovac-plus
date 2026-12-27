@@ -146,6 +146,9 @@ def data_of(response):
     return body.get("data") if isinstance(body, dict) else None
 
 
+WATCH = 900   # seconds
+
+
 def main():
     if os.geteuid() == 0 and not os.environ.get("WYZE_FIELDS_CHILD"):
         return as_owner()
@@ -245,7 +248,7 @@ def main():
                     kept[f"run {run.get('timeBegin')} {name}"] = base64.b64encode(raw).decode()
 
     def live():
-        """Follow the running clean until its map has changed 5 times, at most 5 minutes."""
+        """Follow the running clean until its map has changed 15 times, at most 15 minutes."""
         began, uploads, places, waits, last, looks = time.time(), [], [], [], None, 0
         parsed = None
         while True:
@@ -279,15 +282,15 @@ def main():
             if beat.get("mode") in (0, 14, 29, 35, 40) and looks >= 3:   # idle or docked, by wyze-sdk's list
                 print("  The vacuum isn't cleaning: nothing more to follow.")
                 break
-            if len(uploads) >= 6 or time.time() - began > 300:
+            if len(uploads) >= 16 or time.time() - began > WATCH:
                 break
-            time.sleep(max(0, 8 - (time.time() - asked)))
+            time.sleep(max(0, 5 - (time.time() - asked)))
         gaps = [round(b - a) for a, b in zip(uploads, uploads[1:])]
         print(f"\n  SUMMARY: {looks} looks in {time.time() - began:.0f} s, {len(uploads)} different maps, seconds between them: {gaps or 'none'}; "
               f"{len(places)} different positions; the map took {max(waits, default=0):.1f} s at most to arrive")
 
     section("Past cleans", past)
-    section("Now: following the clean for up to 5 minutes", live)
+    section("Now: following the clean for up to 15 minutes (Ctrl+C stops it; what it printed so far still helps)", live)
     if os.environ.get("WYZE_MAPS_FD"):
         with os.fdopen(int(os.environ["WYZE_MAPS_FD"]), "w", encoding="utf-8") as f:
             json.dump(kept, f)
