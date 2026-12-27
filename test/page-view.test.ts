@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, cleansOnPage, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, cleansOnPage, kindText, mapNote, mapView, mergeCleans, minutesText, partText, placeIsOld, recordsShown, roomsNote, shortName, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
@@ -104,6 +104,11 @@ test('live map: fits the vacuum too, and says when its place is old', () => {
   assert.equal(mapNote({ ...map, dock: null }, null), 'Grey: where the vacuum was last seen.');
   assert.match(mapNote({ ...map, vacuum: null }, null), /hasn't said/);
   assert.deepEqual(['Living Room', 'The really quite long name'].map(shortName), ['Living Room', 'The really quit…']);
+});
+
+test('what a past clean was; how it was started only when not by hand', () => {
+  const text = (kind: string, startedBy: string) => kindText({ kind, startedBy });
+  assert.deepEqual([text('Whole home', 'Manual'), text('Chosen rooms', 'Timer'), text('', 'Timer'), text('', ''), text('', 'manual')], ['Whole home', 'Chosen rooms, Timer', 'Timer', '', '']);
 });
 
 test('totals of all cleans', () => {

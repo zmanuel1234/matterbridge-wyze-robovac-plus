@@ -380,7 +380,7 @@ function Rooms({ status }: { status: VacuumReady }) {
                     )}
                   </span>
                   {now ? (
-                    <Box component="span" sx={{ fontSize: '0.875rem', fontWeight: 400 }}>
+                    <Box component="span" sx={{ flex: 'none', fontSize: '0.875rem', fontWeight: 400 }}>
                       {status.state === 'paused' ? 'Paused here' : 'Cleaning now'}
                     </Box>
                   ) : (

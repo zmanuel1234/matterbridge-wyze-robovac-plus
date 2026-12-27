@@ -862,12 +862,52 @@ test('the room being cleaned: worked out at each status check, for Home and the 
   await poll();
   assert.deepEqual([area(), await shown()], [4, ['Den: East, Main Floor']]);
 
+  // Paused, and resumed from Home: the same room, at once.
+  await poll({ mode: 'PAUSE', position: null });
+  await dev.invokeBehaviorCommand('rvcOperationalState', 'resume', {});
+  await waitForEvent('clean');
+  await sleep(300);
+  assert.deepEqual([area(), await shown()], [4, ['Den: East, Main Floor']]);
+  p.commandGraceUntil = 0;
+
   // Never a room Home doesn't list.
   const areas = p.supportedAreas;
-  p.supportedAreas = areas.filter((a) => a.areaId !== 2);
-  await poll({ live_map_name: 'Main Floor', ...at(1) });
+  p.supportedAreas = [...areas, { ...areas[0], areaId: 99 }];
+  p.fullNames.set('area:99', 'Attic');
+  await poll({ mode: 'SWEEPING', live_map: wyzeMap({ rooms: [['Attic', 1, 1]] }), ...at(1) });
+  assert.equal(area(), null);
   p.supportedAreas = areas;
-  assert.ok([4, id('Kitchen', 'Up: stairs')].includes(area()));
+  p.fullNames.delete('area:99');
+  await docked();
+
+  // A new clean doesn't start in the last one's room, nor does it keep the one room of a run from Home.
+  await poll({ ...clean, ...at(3) });
+  await dev.commandHandler.executeHandler('selectAreas', { request: { newAreas: [2, 3] } });
+  await poll({ mode: 'PAUSE', position: null });   // a start while it cleans is refused
+  await p.doSweeping();
+  assert.deepEqual([area(), await shown()], [2, []]);
+  await docked();
+  await runModeCommand(RUN.den);
+  await waitForEvent('sweep');
+  p.commandGraceUntil = 0;
+  await poll({ ...clean, ...at(1) });
+  assert.equal(area(), 4, 'one step into the kitchen');
+  await poll();
+  assert.deepEqual([area(), await shown()], [2, ['Kitchen, Main Floor']], 'started in the Wyze app since');
+  await poll({ mode: 'RETURNING_TO_CHARGE', position: null });
+  await poll({ ...clean, position: null });
+  assert.deepEqual([area(), await shown()], [null, []], 'cleaning again without having docked');
+
+  // Charging in the middle of a clean, and back after being offline: no room until one is known again.
+  await poll({ ...clean, ...at(1) });
+  assert.equal(area(), 2);
+  await poll({ mode: 'DOCKED_NOT_COMPLETE', charging: true });
+  assert.equal(area(), null);
+  await poll({ ...clean, ...at(1) });
+  assert.equal(area(), 2);
+  await poll({ online: false });
+  await poll({ online: true, position: null });
+  assert.deepEqual([area(), await shown()], [null, []]);
   W.set({ position: null, live_map: null });
   await docked();
 });

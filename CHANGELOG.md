@@ -5,7 +5,7 @@
 The room being cleaned, in Home and on the status page.
 
 - The plugin now works out which room the vacuum is in, also when it cleans several rooms or the whole floor, or was started in the Wyze app. It is renewed at each status check and needs no extra requests to Wyze.
-- Recent cleans say whether it was the whole home or chosen rooms, and how the clean was started.
+- Recent cleans say whether it was the whole home or chosen rooms, and how the clean was started if not by hand.
 
 ## 1.11.0 - 2026-12-27
 

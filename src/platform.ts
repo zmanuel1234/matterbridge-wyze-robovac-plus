@@ -970,12 +970,13 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     if( this.statusFailures >= RoboVacMatterbridgeDynamicPlatform.STATUS_FAILURES_SHOWN ) {
       this.log.info('Wyze answers again');
       this.forgetFigures();   // another clean may have started meanwhile
+      await this.forgetRoom();
       this.lastAppliedState = '';   // write the real state again below
     }
     this.statusFailures = 0;
     this.lastChecked = Date.now();
-    // "mode:battery:is_charging:fault:suction:online:online_since:work_status:parts:clean_time:clean_size",
-    // e.g. "VacuumMode.IDLE:87:True:None:quiet:True:1762149273:DOCKED:filter,12,150;main_brush,12,300:24:2880"
+    // "mode:battery:is_charging:fault:suction:online:online_since:work_status:parts:clean_time:clean_size:room<TAB>floor",
+    // e.g. "VacuumMode.CLEANING:87:False:None:quiet:True:1762149273:CLEANING:filter,12,150;main_brush,12,300:24:2880:Kitchen<TAB>Main"
     const fields = r.stdout.trim().split(':');
     // While the vacuum is offline Wyze keeps reporting its last known state, which would
     // show in Home as if it were live. Only an explicit 'False' counts: older helpers and
@@ -986,6 +987,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     if( this.offline ) {
       this.offline = false;
       this.forgetFigures();   // another clean may have started meanwhile
+      await this.forgetRoom();
       this.lastAppliedState = '';   // write the real state again below
       this.log.info('Vacuum is back online');
     }
@@ -1049,7 +1051,11 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     }
     const cleaning = target !== undefined && target.runMode !== RoboVacMatterbridgeDynamicPlatform.RUN_DOCK && !target.onDock && !inGrace;
     if( cleaning ) {
-      this.roomNow = this.areaNamed(fields.slice(11).join(':')) ?? this.roomNow;   // none given: paused, or only driving
+      const room = this.areaNamed(fields.slice(11).join(':'));   // none: paused, or only driving
+      if( room !== undefined && room !== this.onlyRoom && room === this.roomNow ) {
+        this.onlyRoom = undefined;   // twice in a row in the same other room: another clean than the one from Home
+      }
+      this.roomNow = room ?? this.roomNow;
     }
     if( target && this.roboticVacuum ) {
       // While cleaning, the run mode that started it ("Clean Kitchen"); runs started in
@@ -1073,8 +1079,10 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
           ? `Vacuum reports a problem: ${fault.details} (${this.fault}, ${this.currentStatus})`
           : `Vacuum is ${target.label} (${this.currentStatus}, battery ${this.batteryLevel}%)`);
       }
-      if( cleaning && this.currentRoom !== undefined && this.supportedAreas.some((a) => a.areaId === this.currentRoom) ) {
-        await this.roboticVacuum.updateAttribute(ServiceArea.Cluster.id, 'currentArea', this.currentRoom, this.log);
+      if( cleaning && this.currentRoom !== undefined ) {
+        await this.showRoom(this.currentRoom);
+      } else if( target.onDock ) {
+        await this.showRoom(null);   // also while it charges in the middle of a clean
       }
     } else if( this.currentStatus !== this.oldStatus ) {
       this.log.info(`Unrecognised vacuum status '${this.currentStatus}'; Home app state left unchanged`);
@@ -1630,6 +1638,17 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     return mapId === undefined ? undefined : this.fullNames.get(`map:${mapId}`);
   }
 
+  // The room being cleaned, for Home; one Home doesn't list (gone from the Wyze app) is none.
+  private async showRoom(room : number | null) {
+    const listed = this.roboticVacuum?.getAttribute('ServiceArea', 'supportedAreas') as typeof this.supportedAreas | undefined;
+    await this.roboticVacuum?.updateAttribute(ServiceArea.Cluster.id, 'currentArea', listed?.some((a) => a.areaId === room) ? room : null, this.log);
+  }
+
+  private async forgetRoom() {
+    this.onlyRoom = this.roomNow = undefined;
+    await this.showRoom(null);
+  }
+
   private get currentRoom() : number | undefined {
     return this.onlyRoom ?? this.roomNow;
   }
@@ -1922,7 +1941,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
         RvcOperationalState.OperationalState.Running, this.log);
       await this.roboticVacuum.setAttribute('RvcOperationalState', 'operationalError',
         { errorStateId: RvcOperationalState.ErrorState.NoError }, this.log);
-      await this.roboticVacuum.updateAttribute(ServiceArea.Cluster.id, 'currentArea', roomIds[0] ?? null, this.log);
+      await this.showRoom((newRun ? roomIds[0] : this.currentRoom) ?? null);
       this.lastAppliedState = this.stateKey(this.activeRunMode, RvcOperationalState.OperationalState.Running);
     }
     // Check the vacuum's status now and then on the fast interval. (The original

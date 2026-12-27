@@ -102,6 +102,7 @@ test('room: worked out from the position and the map in every status check', asy
   assert.equal(await at(0.02, 1), 'Kitchen\tMain Floor', 'on the wall');
   assert.equal(await at(3.65, 1.85), 'Den\tMain Floor', 'by the corner not explored');
   assert.equal(await at(1, 1, { position: { is_show: 0 } }), '', 'only driving');
+  assert.equal(await at(1.98, 0.02), 'Kitchen\tMain Floor', 'on the wall, more of the kitchen around');
   assert.equal(await at(-0.9, -0.9), '', 'outside');
   for (const [x, y] of [[-500, 1], [500, 1], [null, 1], ['nan', 1], ['inf', 1]]) {
     assert.equal(await at(x, y), '', `${x}`);
