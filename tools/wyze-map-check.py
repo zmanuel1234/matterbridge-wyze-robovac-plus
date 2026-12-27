@@ -245,23 +245,49 @@ def main():
                     kept[f"run {run.get('timeBegin')} {name}"] = base64.b64encode(raw).decode()
 
     def live():
-        for look in range(3):
-            if look:
-                time.sleep(15)
-            beat = (data_of(venus.get_status(did=did)) or {}).get("heartBeat") or {}
-            print(f"  look {look + 1}: mode {beat.get('mode')}, clean_time {beat.get('clean_time')}, clean_size {beat.get('clean_size')}, "
-                  f"position {shape(data_of(venus.get_current_position(did=did)))}")
-            found = data_of(venus.get_current_map(did=did)) or {}
+        """Follow the running clean until its map has changed 5 times, at most 5 minutes."""
+        began, uploads, places, waits, last, looks = time.time(), [], [], [], None, 0
+        parsed = None
+        while True:
+            looks += 1
+            asked = time.time()
+            try:
+                beat = (data_of(venus.get_status(did=did)) or {}).get("heartBeat") or {}
+                place = data_of(venus.get_current_position(did=did))
+                map_asked = time.time()
+                found = data_of(venus.get_current_map(did=did)) or {}
+                waits.append(time.time() - map_asked)
+            except Exception as e:   # one bad answer doesn't end the watch
+                print(f"  {asked - began:4.0f} s: no answer ({type(e).__name__})", flush=True)
+                beat, place, found = {}, None, {}
             blob = found.get("map")
-            if not blob:
-                print("    no map data")
-                continue
-            parsed = VacuumMap(**found).parse_blob(blob)
-            contents(parsed)
-            kept[f"live {look + 1}"] = blob
+            if shape(place) not in places[-1:]:
+                places.append(shape(place))
+            if blob and blob != last:
+                last = blob
+                parsed = VacuumMap(**found).parse_blob(blob)
+                stamp = (parsed.get("mapExtInfo_") or {}).get("mapUploadDate_")
+                age = f"{time.time() - int(stamp):.0f} s old" if str(stamp).isdigit() else "age unknown"
+                uploads.append(asked - began)
+                print(f"\n  {asked - began:4.0f} s: NEW MAP, {age}; mode {beat.get('mode')}, clean_time {beat.get('clean_time')}, clean_size {beat.get('clean_size')}, "
+                      f"position {shape(place)}", flush=True)
+                contents(parsed)
+                kept[f"live {asked - began:.0f} s"] = blob
+            elif beat:
+                print(f"  {asked - began:4.0f} s: same map; mode {beat.get('mode')}, clean_time {beat.get('clean_time')}, clean_size {beat.get('clean_size')}, "
+                      f"position {shape(place)}", flush=True)
+            if beat.get("mode") in (0, 14, 29, 35, 40) and looks >= 3:   # idle or docked, by wyze-sdk's list
+                print("  The vacuum isn't cleaning: nothing more to follow.")
+                break
+            if len(uploads) >= 6 or time.time() - began > 300:
+                break
+            time.sleep(max(0, 8 - (time.time() - asked)))
+        gaps = [round(b - a) for a, b in zip(uploads, uploads[1:])]
+        print(f"\n  SUMMARY: {looks} looks in {time.time() - began:.0f} s, {len(uploads)} different maps, seconds between them: {gaps or 'none'}; "
+              f"{len(places)} different positions; the map took {max(waits, default=0):.1f} s at most to arrive")
 
     section("Past cleans", past)
-    section("Now, three times 15 seconds apart", live)
+    section("Now: following the clean for up to 5 minutes", live)
     if os.environ.get("WYZE_MAPS_FD"):
         with os.fdopen(int(os.environ["WYZE_MAPS_FD"]), "w", encoding="utf-8") as f:
             json.dump(kept, f)
