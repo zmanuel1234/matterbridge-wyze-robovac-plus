@@ -1,5 +1,6 @@
 // The plugin as Home sees it: a real Matter server node (strict validation) with the
 // vacuum device, driven through the plugin's command handlers, against the fake Wyze cloud.
+import { wyzeMap } from './wyze-map.mjs';
 import './v4only.cjs';
 import '@matter/nodejs';
 import { test, before, after } from 'node:test';
@@ -401,6 +402,57 @@ test('recent cleans: totals and maps; a map is asked of Wyze when opened, once, 
   await map(200000);
   assert.equal(p.runMaps.size, 30);
   assert.ok(p.runMaps.has(200000));
+});
+
+test('live map: Wyze is asked only while the page asks, during a clean, and not too often', async () => {
+  const live = async () => (await p.onFetch('GET', 'live-map')).map;
+  const asked = () => ['position', 'live_map'].map((e) => W.events().filter((x) => x === e).length);
+  const since = (before) => asked().map((n, i) => n - before[i]);
+  const at = (pose, x, more = {}) => ({ position: [{ x, y: 1, task_id: 77, pose_id: pose, is_show: 1, ...more }] });
+  W.set({ live_map: wyzeMap({ clean: 77 }), ...at(5, 1) });
+  await rounds(1, DOCKED);
+  let before = asked();
+  assert.equal(await live(), null, 'docked');
+  await rounds(2, OUT);
+  assert.deepEqual(since(before), [0, 0], 'a clean nobody watches');
+
+  const all = await Promise.all([live(), live(), live()]);
+  assert.deepEqual(since(before), [1, 1], 'three pages, one look');
+  assert.deepEqual(all.map((m) => m.vacuum.at), Array(3).fill([1, -1]));
+  assert.deepEqual(all[0].rooms.map((r) => r.name), ['Kitchen', 'Den']);
+  await live();
+  assert.deepEqual(since(before), [1, 1], 'too soon');
+  W.set(at(9, 2));
+  p.liveDue = 0;
+  assert.deepEqual((await live()).path, [[[1, -1], [2, -1]]]);
+  assert.deepEqual(since(before), [2, 1], 'the map only now and then');
+  p.liveDue = p.liveMapDue = 0;
+  await live();
+  assert.deepEqual(since(before), [3, 2]);
+
+  // Stuck: no position. Then Wyze doesn't answer: what is known stays, and it is asked less often.
+  W.set({ position: null });
+  p.liveDue = 0;
+  assert.deepEqual((await live()).vacuum.at, [2, -1]);
+  assert.ok(p.liveDue - Date.now() > 10_000);
+  W.set({ position_error: true });
+  p.liveDue = 0;
+  assert.deepEqual((await live()).vacuum.at, [2, -1]);
+  assert.ok(p.liveDue - Date.now() > 25_000);
+  W.set({ position_error: false, live_map: null, ...at(12, 3) });
+  p.liveDue = p.liveMapDue = 0;
+  assert.deepEqual((await live()).vacuum.at, [3, -1], 'without a new map the old one goes on');
+
+  // The next clean starts afresh, also right after this one.
+  W.set({ live_map: wyzeMap({ clean: 77 }), ...at(1, 1, { task_id: 78 }) });
+  before = asked();
+  p.liveDue = 0;
+  const next = await live();
+  assert.deepEqual([next.path, next.vacuum.at, since(before)], [[], [1, -1], [1, 1]]);
+  await rounds(1, DOCKED);
+  assert.equal(await live(), null);
+  assert.equal(p.live, undefined);
+  assert.equal(await p.onFetch('POST', 'live-map'), undefined);
 });
 
 test('older cleans: 15 at a time before one the page has, with their maps, to the end', async () => {

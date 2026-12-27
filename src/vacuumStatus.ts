@@ -64,6 +64,29 @@ export interface RunMap {
   picture: string | null;
 }
 
+/** x and y in metres on the vacuum's map, y growing downwards. */
+export type MapPoint = [number, number];
+
+/** GET api/live-map: the map of the running clean, or null while there is no clean or no map of it. */
+export interface LiveMapAnswer {
+  map: LiveMap | null;
+}
+
+export interface LiveMap {
+  /** The floor and walls: a PNG as base64, and where it lies in metres. */
+  picture: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  rooms: { name: string; at: MapPoint }[];
+  dock: MapPoint | null;
+  /** The cleaned path as far as the plugin knows it, in one or more lines. */
+  path: MapPoint[][];
+  /** Where the vacuum is, and when Wyze said so (ms since 1970). */
+  vacuum: { at: MapPoint; seenAt: number } | null;
+}
+
 interface Common {
   /** The plugin's version and release, as in its first log line. */
   version: string;

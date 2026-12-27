@@ -17,6 +17,7 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   totals              optional {"total": cleans, "cleanTime": ..., "cleanSize": ...} beside the records
   records_paged       as the real one: only as many as asked for, the latest up to the time asked for;
                       "no time": the time is ignored
+  position, live_map  what Wyze answers for the current position and map; position_error: true: reading it fails
   records_hold        seconds the answer takes
   records_error       true: reading it fails
   maps                optional [{"name": floor, "rooms": [...]}, ...]; like the real
@@ -107,6 +108,18 @@ class _Vacuums:
             return [r for r in sorted(records, key=lambda r: -r["timeBegin"]) if r["timeBegin"] <= upto][:limit]
 
         return NS(data={"data": {"data": _page(d["records"], limit, since, d["records_paged"]) if d.get("records_paged") else d.get("records"), **(d.get("totals") or {})}})
+
+    def get_current_position(self, did):
+        self.c._check()
+        _log("position")
+        if _st().get("position_error"):
+            raise WyzeApiError("position unavailable (test)", {"code": 3})
+        return NS(data={"data": _st().get("position")})
+
+    def get_current_map(self, did):
+        self.c._check()
+        _log("live_map")
+        return NS(data={"data": {"map": _st().get("live_map")}})
 
     def _list_vacuums(self):
         return [{"mac": VACUUM_MAC, "product_model": "JA_RO2"}]

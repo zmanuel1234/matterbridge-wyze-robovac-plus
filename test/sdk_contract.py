@@ -118,6 +118,14 @@ getVacuumRecords.older(FakeVacuums(), "m", 5, 1767200401)
 need((asked.get("count"), asked.get("last_time")) == (6, 1767200401000), f"older cleaning records asked with {asked!r}")
 
 
+# The live map's requests, as they go out through wyze-sdk's real client.
+live = RecordsVenus(token="t")
+for method, path in (("get_current_position", "current_position"), ("get_current_map", "current_map")):
+    asked.clear()
+    getattr(live, method)(did="m")
+    need((asked.get("did"), asked.get("path")) == ("m", f"/plugin/venus/memory_map/{path}"), f"{method} asked with {asked!r}")
+
+
 # Wyze ignores the time and refuses more than 20 at once: what 20 give.
 def picky(vacuums, mac, limit, before=None):
     if limit > 20:

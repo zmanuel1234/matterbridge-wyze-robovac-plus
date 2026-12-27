@@ -1,6 +1,6 @@
 // What the page shows for a status from the plugin (GET api/vacuum): plain functions, no React,
 // so they are tested with the plugin's tests (test/page-view.test.ts).
-import type { VacuumPart, VacuumReady, VacuumRecord, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
+import type { LiveMap, VacuumPart, VacuumReady, VacuumRecord, VacuumState, VacuumTotals } from '../../../src/vacuumStatus.js';
 
 /** The status in words, the largest text on the page. */
 export const STATUS: Record<VacuumState, string> = {
@@ -24,6 +24,27 @@ export function lastKnown(state: VacuumState): boolean {
 /** Out on a clean, or stuck on one: the rooms come first and the recent cleans make way. */
 export function isOut(state: VacuumState): boolean {
   return state === 'cleaning' || state === 'paused' || state === 'returning' || state === 'error';
+}
+
+/** What the live map shows, with room for its marks: "left top width height" in metres, and the size of a mark. */
+export function mapView(map: LiveMap): { box: [number, number, number, number]; unit: number } {
+  const points = [...map.path.flat(), ...(map.vacuum ? [map.vacuum.at] : []), ...(map.dock ? [map.dock] : [])];
+  let [left, top, right, bottom] = [map.left, map.top, map.left + map.width, map.top + map.height];
+  for (const [x, y] of points) {   // the vacuum may be where the map isn't drawn yet
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  const unit = Math.max(right - left, bottom - top) / 100;
+  return { box: [left - 3 * unit, top - 3 * unit, right - left + 6 * unit, bottom - top + 6 * unit], unit };
+}
+
+/** The line under the live map. "seen": when Wyze last gave the vacuum's position. */
+export function mapNote(map: LiveMap, now: number): string {
+  if (map.vacuum === null) return "Wyze hasn't said yet where the vacuum is.";
+  if (now - map.vacuum.seenAt > 45_000) return `Last seen here ${agoText(map.vacuum.seenAt, now)}.`;
+  return map.path.length > 0 ? 'White: its path while this page is open, plus what Wyze already had.' : 'Its path is drawn while this page is open.';
 }
 
 /** The recent cleans the page lists: none while the vacuum is out. */
