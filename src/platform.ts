@@ -123,6 +123,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private totals : VacuumTotals | undefined;
   private runMaps = new Map<number, Promise<RunMap>>();   // maps the page asked for, by the clean's start; they never change
   private knownCleans = new Map<number, boolean>();   // every clean the page was given, by start: whether it has a map
+  private olderAsked = new Map<number, Promise<OlderCleans>>();   // requests for older cleans still running, by the time asked for
   private lastPageRequest : Promise<unknown> = Promise.resolve();   // see forPage
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
   private recordsUpTo : number | undefined;   // the start of the newest clean listed then
@@ -657,10 +658,19 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   }
 
   // The cleans before one the page was given. Not for any other time: the page has no business with those.
-  private async olderCleans(before : number) : Promise<OlderCleans | undefined> {
+  private olderCleans(before : number) : Promise<OlderCleans> | undefined {
     if( !this.knownCleans.has(before) ) {
       return undefined;
     }
+    let answer = this.olderAsked.get(before);
+    if( answer === undefined ) {
+      answer = this.askOlderCleans(before).finally(() => this.olderAsked.delete(before));
+      this.olderAsked.set(before, answer);
+    }
+    return answer;
+  }
+
+  private async askOlderCleans(before : number) : Promise<OlderCleans> {
     const r = await this.forPage('getVacuumRecords.py', [String(RoboVacMatterbridgeDynamicPlatform.RECORDS_MORE), String(before / 1000)]);
     if( !r.ok ) {
       this.myLogger(`Could not read older cleans: ${r.stderr}`);

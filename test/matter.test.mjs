@@ -425,6 +425,21 @@ test('older cleans: 15 at a time before one the page has, with their maps, to th
     assert.notEqual((await p.onFetch('GET', 'run-map', { started: String(start(3)) })).picture, null, 'the map of an old one');
     assert.deepEqual((await records()).length, 5, 'the latest stay as they are');
   }
+  // However often it is asked for, one request; and different ones go to the helper one at a time.
+  const py = p.py;
+  let running = 0, most = 0, calls = 0;
+  p.py = async (...args) => {
+    calls++;
+    most = Math.max(most, ++running);
+    try { return await py.apply(p, args); } finally { running--; }
+  };
+  try {
+    await Promise.all([31, 31, 31, 16, 1].map((n) => older(start(n))));
+  } finally {
+    p.py = py;
+  }
+  assert.deepEqual([calls, most, p.olderAsked.size], [3, 1, 0]);
+
   W.set({ records_error: true });
   assert.equal(await older(start(31)), null);
   W.set({ records_error: false, records_paged: false });

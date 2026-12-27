@@ -52,7 +52,7 @@ def main(args):
         device_mac = find_vacuum_mac(client, nickname)
         with time_limit(TIME_LIMIT):
             # A day on, in case Wyze goes by when a clean ended.
-            records = older(client.vacuums, device_mac, 20, min(start + 86_400, int(time.time()) + 60)) or []
+            records = older(client.vacuums, device_mac, 19, min(start + 86_400, int(time.time()))) or []
             record = next((r for r in records if started(r) == start), None)
             picture = download(record.get("map_img_big_url")) if record else None
         if picture is None:

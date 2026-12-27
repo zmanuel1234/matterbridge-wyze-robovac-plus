@@ -13,7 +13,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 
 import type { OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, isOut, lastKnown, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
+import { agoText, areaText, faultText, cleansOnPage, isOut, lastKnown, mergeCleans, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, totalsText, usedPart, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -211,21 +211,27 @@ function CleanMap({ startedAt, when }: { startedAt: number; when: string }) {
 
 function RecentCleans({ records: latest, totals, now }: { records: VacuumRecord[]; totals: VacuumTotals | null; now: number }) {
   const [open, setOpen] = useState<number | null>(null);
-  // Once older ones are shown: all shown so far, so that none goes missing when a new clean moves the latest on.
-  const [shownSoFar, setShownSoFar] = useState<VacuumRecord[]>([]);
+  const [kept, setKept] = useState<VacuumRecord[]>([]);   // see cleansOnPage
   const [more, setMore] = useState<'ask' | 'loading' | 'failed' | 'end'>('ask');
-  const records = shownSoFar.length > 0 ? mergeCleans(shownSoFar, latest) : latest;
-  const oldest = records.at(-1)?.startedAt;
-  // Without totals only asking tells whether there are more.
-  const mayHaveMore = more !== 'end' && oldest !== undefined && (totals === null || totals.cleans > records.length);
+  const { records, more: moreShown, mayHaveMore, endNote } = cleansOnPage(kept, latest, more === 'end', totals);
+  const status = useRef<HTMLParagraphElement>(null);
+  const buttonHadFocus = useRef(false);
+  useEffect(() => {
+    // The button goes away with the last ones: the keyboard goes on from here, not from the top of the page.
+    if (!mayHaveMore && buttonHadFocus.current) status.current?.focus({ preventScroll: true });
+    buttonHadFocus.current = false;
+  }, [mayHaveMore]);
   const showMore = async () => {
     if (more === 'loading') return;
     setMore('loading');
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}api/cleans?before=${oldest}`, { headers: { Accept: 'application/json' } });
+      const response = await fetch(`${import.meta.env.BASE_URL}api/cleans?before=${records.at(-1)?.startedAt}`, { headers: { Accept: 'application/json' } });
+      // The plugin was restarted and doesn't know this clean: the next try goes on from the latest ones.
+      if (response.status === 404) setKept([]);
       const { records: older } = response.ok ? ((await response.json()) as OlderCleans) : { records: null };
       if (older === null) throw new Error('no answer');
-      setShownSoFar((before) => mergeCleans(before, records, older));
+      buttonHadFocus.current = document.activeElement?.id === 'show-more';
+      setKept(mergeCleans(records, older));
       setMore(older.length > 0 ? 'ask' : 'end');
     } catch {
       setMore('failed');
@@ -284,15 +290,15 @@ function RecentCleans({ records: latest, totals, now }: { records: VacuumRecord[
       {mayHaveMore && (
         <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.5 }}>
           {/* Stays focusable while loading, so the keyboard doesn't lose its place. */}
-          <Button onClick={() => void showMore()} aria-disabled={more === 'loading'} sx={{ minHeight: 44, ml: -1, textTransform: 'none', fontSize: '1rem' }}>
+          <Button id="show-more" onClick={() => void showMore()} aria-disabled={more === 'loading'} sx={{ minHeight: 44, ml: -1, textTransform: 'none', fontSize: '1rem' }}>
             {more === 'loading' ? 'Getting more from Wyze…' : 'Show more'}
           </Button>
         </Box>
       )}
-      <Typography component="p" role="status" sx={more === 'failed' || (more === 'end' && totals !== null && totals.cleans > records.length) ? { pb: 1.25, fontSize: '0.875rem' } : SR_ONLY}>
+      <Typography component="p" role="status" ref={status} tabIndex={-1} sx={more === 'failed' || endNote ? { pb: 1.25, fontSize: '0.875rem', outline: 'none' } : SR_ONLY}>
         {more === 'failed' ? "Couldn't get more. Try again."
-          : more === 'end' && totals !== null && totals.cleans > records.length ? 'Wyze has no details of older ones.'
-          : shownSoFar.length > 0 ? `${records.length} cleans shown` : ''}
+          : endNote ? 'Wyze gives no older ones.'
+          : moreShown ? `${records.length} cleans shown` : ''}
       </Typography>
       {totals !== null && (
         <Typography component="p" sx={{ pt: 1.25, borderTop: 1, borderColor: 'divider', fontSize: '0.875rem', color: 'text.secondary' }}>

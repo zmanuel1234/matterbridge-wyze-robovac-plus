@@ -97,6 +97,20 @@ export function mergeCleans(...lists: VacuumRecord[][]): VacuumRecord[] {
   return [...new Map(lists.flat().map((r) => [r.startedAt, r])).values()].sort((a, b) => b.startedAt - a.startedAt);
 }
 
+/**
+ * The list of cleans on the page. "kept" are those shown when older ones were last asked for, "end"
+ * whether that gave none. If no clean is in both lists, others may have come in between (the page
+ * was in the background), so the list starts again from the latest.
+ */
+export function cleansOnPage(kept: VacuumRecord[], latest: VacuumRecord[], end: boolean, totals: VacuumTotals | null) {
+  const joined = latest.some((r) => kept.some((k) => k.startedAt === r.startedAt));
+  const records = joined ? mergeCleans(kept, latest) : latest;
+  const all = totals !== null && totals.cleans <= records.length;
+  const atEnd = joined && end;
+  // Without totals only asking tells whether there are more.
+  return { records, more: joined, mayHaveMore: records.length > 0 && !all && !atEnd, endNote: atEnd && !all };
+}
+
 /** "36 cleans in all: 11 h 23 min, 5,594 sq ft". */
 export function totalsText(totals: VacuumTotals, language: string): string {
   return `${totals.cleans.toLocaleString(language)} clean${totals.cleans === 1 ? '' : 's'} in all: ${minutesText(totals.minutes)}, ${areaText(totals.squareMetres, language)}`;

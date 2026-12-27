@@ -71,7 +71,11 @@ def older(vacuums, device_mac, limit, before):
     """The latest "limit" records of cleans started before this time (more may come along), or None for no usable answer."""
     records = records_of(ask(vacuums, device_mac, limit + 1, before))   # 1 more: the one started just then may count
     if records and any(started(r) > before for r in records):
-        records = records_of(ask(vacuums, device_mac, ALL))   # the time was ignored
+        try:   # the time was ignored
+            answer = ask(vacuums, device_mac, ALL)
+        except Exception:   # as many as Wyze is known to give
+            answer = ask(vacuums, device_mac, 20)
+        records = records_of(answer)
     return None if records is None else [r for r in records if started(r) < before]
 
 
