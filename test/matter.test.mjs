@@ -278,8 +278,8 @@ async function rounds(n, state) {
 
 test('recent cleans: a fresh plugin asks at its first check, once if the last clean is listed', async () => {
   const fresh = initializePlugin(mbForTests, log, cfg);
+  await fresh.onShutdown('test');   // before the check: left open, a failure would never end the run
   assert.deepEqual([fresh.records, fresh.recordsTries], [undefined, 3]);
-  await fresh.onShutdown('test');
   Object.assign(p, RECORDS_AT_START);
   assert.equal(await rounds(4, { ...DOCKED, clean_time: 24, clean_size: 2880, records: [rec(100, 1, null), rec(200, 24, 2880), rec(0, 9, 9), rec('x', 9, 9)] }), 1);
   assert.deepEqual((await p.onFetch('GET', 'vacuum')).records, [{ startedAt: 200000, minutes: 24, squareMetres: 28.8 }, { startedAt: 100000, minutes: 1, squareMetres: null }]);
@@ -304,6 +304,11 @@ test('recent cleans: read after each clean, wherever it ends, until all are list
   assert.deepEqual(await records(), [400, 300]);
   // Never listed.
   await rounds(1, OUT);
+  assert.equal(await rounds(6, DOCKED), 3);
+  // Still due when the next clean starts: waits until that one is over.
+  await rounds(1, OUT);
+  assert.equal(await rounds(1, DOCKED), 1);
+  assert.equal(await rounds(2, OUT), 0);
   assert.equal(await rounds(6, DOCKED), 3);
   // One that came and went between two checks.
   assert.equal(await rounds(2, { clean_time: 2, clean_size: 100, records: [rec(400, 7, 700), rec(500, 2, 100)] }), 1);
