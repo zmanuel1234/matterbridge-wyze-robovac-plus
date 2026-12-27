@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus } from '../../../src/vacuumStatus.js';
 import { createAppTheme, DARK_QUERY, dialogShowsThrough, embedded, matterbridgeMode, type ThemeMode, type ThemePreference } from './theme.ts';
-import { agoText, areaText, faultText, lastKnown, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote, whenText } from './view.ts';
+import { agoText, areaText, faultText, isOut, lastKnown, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, whenText } from './view.ts';
 
 // The page shares its origin (and so its storage) with Matterbridge and other plugins' pages: a key of its own.
 const THEME_MODE_KEY = 'matterbridge-wyze-robovac-plus:themeMode';
@@ -264,7 +264,8 @@ function Rooms({ status }: { status: VacuumReady }) {
 function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
   // While it is on a run the rooms matter most; on its dock, the recent cleans and the
   // parts. The map to come goes in the first column, after the clean's figures.
-  const inRun = ['cleaning', 'paused', 'returning', 'error'].includes(status.state);
+  const out = isOut(status.state);
+  const records = recordsShown(status);
   const parts = status.parts.length > 0 && <Parts parts={status.parts} />;
   const rooms = <Rooms status={status} />;
   return (
@@ -282,11 +283,11 @@ function Vacuum({ status, now }: { status: VacuumReady; now: number }) {
           </Alert>
         )}
         {status.clean !== null && <CleanFigures clean={status.clean} />}
-        {!inRun && status.records.length > 0 && <RecentCleans records={status.records} now={now} />}
+        {records.length > 0 && <RecentCleans records={records} now={now} />}
       </Box>
       <Box sx={{ display: 'grid', gap: 3.5 }}>
-        {inRun ? rooms : parts}
-        {inRun ? parts : rooms}
+        {out ? rooms : parts}
+        {out ? parts : rooms}
       </Box>
     </Box>
   );

@@ -13,6 +13,8 @@ tokens, count logins and see which commands were sent ("events"). Keys:
   clean_time,         the running clean's (or last one's) minutes and hundredths of a square
   clean_size          metre; like the real wyze-sdk, only in the raw device entry info() fills
   records             optional cleaning history as Wyze sends it: [{"timeBegin": s, "cleanTime": min, "cleanSize": ...}]
+                      absent or null: an answer without the list
+  records_hold        seconds the answer takes
   records_error       true: reading it fails
   maps                optional [{"name": floor, "rooms": [...]}, ...]; like the real
                       wyze-sdk, "rooms": null and a null floor or room name give None
@@ -95,6 +97,7 @@ class _Vacuums:
         d = _st()
         if d.get("records_error"):
             raise WyzeApiError("records unavailable (test)", {"code": 3})
+        time.sleep(d.get("records_hold") or 0)
         return NS(data={"data": {"data": d.get("records")}})
 
     def _list_vacuums(self):

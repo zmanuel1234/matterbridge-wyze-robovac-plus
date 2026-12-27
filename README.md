@@ -63,7 +63,7 @@ Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's
 - the state (Cleaning, Paused, Returning to dock, Charging, Docked, Stopped, Problem, Offline or Wyze not answering) with the battery level as a ring, the room when a clean started from Home has just one (Wyze doesn't say which of several rooms the vacuum is in), the suction level, and when Wyze last answered a status check;
 - what is wrong, if anything, in words (and Wyze's own fault name);
 - during a clean, its time and area so far, as Wyze reports them (square feet when the browser's language is set to the US, square metres elsewhere). Wyze keeps the last clean's figures until the new ones arrive, so they appear a little after the start (also after the plugin restarts during a clean);
-- while no clean is running, the last five cleans from Wyze's cleaning history: when each started, its time and its area;
+- except while the vacuum is out on a clean, the last five cleans from Wyze's cleaning history: when each started, its time and its area;
 - the parts that wear out: the hours left on the HEPA filter, edge brush and main brush, as in the Wyze app (Settings, Accessories), marked when 10 % or less is left. Wyze counts the hours; how long each part lasts (150, 200 and 300 hours) comes from wyze-sdk. Reset a part in the Wyze app after replacing it;
 - the rooms by floor, with a tick on the ones chosen in Home and that one room marked while it is cleaned.
 

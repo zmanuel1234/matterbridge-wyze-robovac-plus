@@ -21,6 +21,16 @@ export function lastKnown(state: VacuumState): boolean {
   return state === 'offline' || state === 'unreachable';
 }
 
+/** Out on a clean, or stuck on one: the rooms come first and the recent cleans make way. */
+export function isOut(state: VacuumState): boolean {
+  return state === 'cleaning' || state === 'paused' || state === 'returning' || state === 'error';
+}
+
+/** The recent cleans the page lists: none while the vacuum is out. */
+export function recordsShown(status: Pick<VacuumReady, 'state' | 'records'>): VacuumReady['records'] {
+  return isOut(status.state) ? [] : status.records;
+}
+
 /** The line under the status: the room or run mode while cleaning, else what the vacuum is doing on or off its dock. Null when there is nothing to add. */
 export function statusNote(status: VacuumReady): string | null {
   switch (status.state) {

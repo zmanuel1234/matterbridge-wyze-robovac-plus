@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { agoText, areaText, faultText, minutesText, partText, roomsNote, splitVersion, STATUS, statusNote, whenText } from '../apps/frontend/src/view.js';
+import { agoText, areaText, faultText, minutesText, partText, recordsShown, roomsNote, splitVersion, STATUS, statusNote, whenText } from '../apps/frontend/src/view.js';
 import type { VacuumReady, VacuumState } from '../src/vacuumStatus.js';
 
 const READY: VacuumReady = { ready: true, version: '1.7.0', checkedAt: 1, state: 'docked', problem: null, fault: null, battery: 100, charging: 'full',
@@ -46,6 +46,12 @@ test("a clean's time and area, the area in the units of the browser's language",
   assert.equal(areaText(28.8, 'en-US'), '310 sq ft');
   assert.equal(areaText(28.8, 'en-GB'), '29 m²');
   assert.equal(areaText(1.45, 'ro'), '1.4 m²');
+});
+
+test('recent cleans: listed except while the vacuum is out', () => {
+  const records = [{ startedAt: 1, minutes: 1, squareMetres: 1 }];
+  const shown = (Object.keys(STATUS) as VacuumState[]).filter((state) => recordsShown({ state, records }).length > 0);
+  assert.deepEqual(shown.sort(), ['charging', 'docked', 'offline', 'stopped', 'unknown', 'unreachable']);
 });
 
 test('when a clean started: by calendar day, not by hours', () => {

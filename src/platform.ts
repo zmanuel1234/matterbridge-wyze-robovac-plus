@@ -59,6 +59,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   // and idle), so rooms renamed or added in the Wyze app show up without a restart.
   static readonly RECORDS_SHOWN = 5;   // recent cleans on the status page
   static readonly RECORDS_TRIES = 3;   // Wyze may list a clean a little after it ended
+  static readonly RECORDS_RETRY_MS = 60 * 60 * 1000;   // while they couldn't be read at all
   static readonly ROOM_REFRESH_MS = 6 * 60 * 60 * 1000;
   static ROOM_LIST_RETRY_MS = 15_000;   // between tries at startup (tests shorten it)
   static VACUUM_RETRY_MS = 30_000;      // the same for finding the vacuum
@@ -117,6 +118,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private wasRunning = false;   // at the last status check
   private records : VacuumRecord[] | undefined;   // the latest cleans; undefined until read
   private recordsTries = RoboVacMatterbridgeDynamicPlatform.RECORDS_TRIES;   // how often still to ask for them (0: up to date)
+  private recordsOwed = 0;   // cleans that ended since recordsUpTo
+  private recordsUpTo : number | undefined;   // the start of the newest clean listed then
+  private lastRecordsRead = 0;
   private wasReturning = false;   // at the last status check
   // The room of a run started from Home with just one. Wyze doesn't say which of several rooms is
   // being cleaned, so the page names none then (Home shows the first one picked).
@@ -946,12 +950,11 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private cleanFrom(running : boolean, returning : boolean, time : string, size : string) : VacuumClean | null {
     const figures = [time, size].map((f) => (/^\d+$/.test(f) ? Number(f) : null));
     const before = this.lastFigures;
-    if( figures.some((f) => f !== null) ) {
-      this.lastFigures = figures;   // an answer without any says nothing about the clean
-    }
+    this.lastFigures = figures.map((f, i) => f ?? before[i] ?? null);   // a missing figure says nothing about the clean
     if( !running ) {
       // A clean ended, or one came and went between two checks: its record is due.
-      if( this.wasRunning || (before.length > 0 && String(before) !== String(this.lastFigures)) ) {
+      if( this.wasRunning || figures.some((f, i) => f !== null && (before[i] ?? f) !== f) ) {
+        this.recordsOwed++;
         this.recordsTries = RoboVacMatterbridgeDynamicPlatform.RECORDS_TRIES;
       }
       this.wasRunning = false;
@@ -962,6 +965,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     this.wasRunning = true;
     if( this.wasReturning && !returning ) {
       this.forgetFigures(before);   // cleaning again without having docked: may well be another clean
+      this.recordsOwed++;
       this.onlyRoom = undefined;
     }
     this.wasReturning = returning;
@@ -1132,24 +1136,45 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   }
 
   /*
-   * Read the latest cleans for the status page: once at startup, then after each clean until its
-   * record is there, at most RECORDS_TRIES times. The page keeps the old list if this fails.
+   * Read the latest cleans for the status page: at startup, then after each clean until Wyze lists
+   * all that ended since the last time, at most RECORDS_TRIES times (some may never be listed).
+   * The page keeps the old list if this fails.
    */
   async refreshRecords() {
-    this.recordsTries--;
-    const r = await this.py('getVacuumRecords.py', [this.nickname, String(RoboVacMatterbridgeDynamicPlatform.RECORDS_SHOWN)]);
-    if( !r.ok ) {
+    const C = RoboVacMatterbridgeDynamicPlatform;
+    this.recordsTries = Math.max(0, this.recordsTries - 1);
+    this.lastRecordsRead = Date.now();
+    const r = await this.py('getVacuumRecords.py', [this.nickname, String(C.RECORDS_SHOWN)]);
+    if( r.ok ) {
+      const records = r.stdout.split('\n').flatMap((line) => {   // "started:minutes:hundredths of m²"
+        const m = /^(\d+):(\d*):(\d*)$/.exec(line.trim());
+        return m ? [{ startedAt: Number(m[1]) * 1000, minutes: m[2] ? Number(m[2]) : null, squareMetres: m[3] ? Number(m[3]) / 100 : null }] : [];
+      });
+      const since = this.recordsUpTo;
+      // The first time: is the last clean there, the one the status check gives the figures of?
+      const [minutes, size100] = this.lastFigures;
+      const listed = since === undefined
+        ? records.length === 0 || ((minutes ?? records[0]?.minutes) === records[0]?.minutes
+          && (size100 ?? null) === (records[0]?.squareMetres == null || size100 == null ? null : Math.round(records[0].squareMetres * 100)))
+        : records.filter((c) => c.startedAt > since).length >= Math.min(this.recordsOwed, C.RECORDS_SHOWN);
+      this.records = records;
+      if( listed ) {
+        this.recordsTries = 0;
+      }
+    } else {
       this.myLogger(`Could not read the recent cleans: ${r.stderr}`);
-      return;
     }
-    const records = r.stdout.split('\n').flatMap((line) => {   // "started:minutes:hundredths of m²"
-      const m = /^(\d+):(\d*):(\d*)$/.exec(line.trim());
-      return m ? [{ startedAt: Number(m[1]) * 1000, minutes: m[2] ? Number(m[2]) : null, squareMetres: m[3] ? Number(m[3]) / 100 : null }] : [];
-    });
-    if( this.records === undefined || records[0]?.startedAt !== this.records[0]?.startedAt ) {
-      this.recordsTries = 0;   // read for the first time, or the clean that just ended is there
+    if( this.recordsTries === 0 && this.records !== undefined ) {
+      this.recordsOwed = 0;
+      this.recordsUpTo = this.records[0]?.startedAt ?? 0;
     }
-    this.records = records;
+  }
+
+  // Not while a clean runs: its record comes when it ends. A list that couldn't be read at startup is tried again now and then.
+  private recordsDue() : boolean {
+    return this.statusFailures === 0 && (this.records === undefined
+      ? this.recordsTries > 0 || Date.now() - this.lastRecordsRead >= RoboVacMatterbridgeDynamicPlatform.RECORDS_RETRY_MS
+      : this.recordsTries > 0 && !this.wasRunning);
   }
 
   // Read the room list again; if it changed in the Wyze app, update Home.
@@ -1704,6 +1729,9 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
       return;   // afterCommand has the status loop show the real state
     }
     if( newRun ) {
+      if( this.wasRunning ) {
+        this.recordsOwed++;   // it ended the run before it
+      }
       this.activeRunMode = mode;   // not a resume: show this run's mode while it lasts
       this.onlyRoom = roomIds.length === 1 ? roomIds[0] : undefined;
       this.forgetFigures(this.lastFigures);
@@ -1737,7 +1765,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
             || (!this.roomsLoaded && this.statusFailures === 0 && sinceRooms >= RoboVacMatterbridgeDynamicPlatform.ROOM_RETRY_MS) ) {
           await this.refreshRooms();   // also: the room list couldn't be read at startup
         }
-        if( this.recordsTries > 0 && this.statusFailures === 0 && (this.idleOnDock || this.records === undefined) ) {
+        if( this.recordsDue() ) {
           await this.refreshRecords();
         }
       } catch (e) {
