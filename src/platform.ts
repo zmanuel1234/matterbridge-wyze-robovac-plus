@@ -61,7 +61,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   static readonly RECORDS_SHOWN = 5;   // recent cleans on the status page
   static readonly RECORDS_MORE = 15;   // older ones for each "Show more" there
   static readonly RUN_MAPS_KEPT = 30;
-  static readonly LIVE_MS = 2_000;           // between looks at the vacuum's position, while the page is open during a clean
+  static readonly LIVE_MS = 3_000;           // between looks at the vacuum's position, while the page is open during a clean
   static readonly LIVE_STILL_MS = 15_000;    // the same while Wyze gives none (paused or stuck)
   static readonly LIVE_RETRY_MS = 30_000;    // after a failed look
   static readonly LIVE_MAP_MS = 120_000;     // between readings of the map: Wyze rarely renews it during a clean

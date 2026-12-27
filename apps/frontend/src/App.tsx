@@ -389,7 +389,7 @@ function Rooms({ status }: { status: VacuumReady }) {
   );
 }
 
-const LIVE_MS = 2000;   // as often as the plugin reads the position
+const LIVE_MS = 3000;   // as often as the plugin reads the position
 
 /** Where the vacuum is and has been in this clean. Nothing at all if Wyze gives no map. */
 function LiveCleanMap({ now }: { now: number }) {

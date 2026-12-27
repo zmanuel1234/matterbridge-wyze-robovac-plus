@@ -64,6 +64,7 @@ test('live map: goes on in a line of its own if the count starts again', () => {
   const live = new LiveClean();
   live.setMap(map({ clean: 77, path: [[0, 0, 1], [1, 0, 1]], pose: 50, place: [1, 0] }));
   live.addPosition('1:-1:60:77:1', 0);
+  live.addPosition('9:-9:58:77:1', 1000);   // late: left out
   live.addPosition('2:-1:3:77:1', 2000);
   live.addPosition('3:-1:6:77:1', 4000);
   assert.deepEqual(live.view(4000)?.path, [[[0, 0], [1, 0]], [[2, -1], [3, -1]]]);

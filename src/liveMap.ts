@@ -72,7 +72,7 @@ export class LiveClean {
     const last = this.positions.at(-1);
     if( pose === last?.pose ) {
       last.readAt = now;   // it hasn't moved, or this is an old answer: its place gets older on the page
-    } else {
+    } else if( last === undefined || pose > last.pose || pose < last.pose / 2 ) {   // a little lower: an answer that came late
       this.positions.push({ at: [Number(m[1]), Number(m[2])], pose, shown: m[5] === '1', seenAt: now, readAt: now, restarted: last !== undefined && pose < last.pose });
     }
     return another ? 'new' : 'same';

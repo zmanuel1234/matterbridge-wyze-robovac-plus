@@ -4,7 +4,7 @@
 
 Live map on the status page during a clean.
 
-- A map of the floor with the vacuum moving on it, its dock, the room names and its path. Wyze is asked for the position about every 2 seconds, only while the page is open during a clean.
+- A map of the floor with the vacuum moving on it, its dock, the room names and its path. Wyze is asked for the position about every 3 seconds, only while the page is open during a clean.
 - While the vacuum is stuck or paused, the map shows where it was last seen and how long ago.
 - Errors in the log no longer hold the vacuum's ID, which some network errors included.
 
