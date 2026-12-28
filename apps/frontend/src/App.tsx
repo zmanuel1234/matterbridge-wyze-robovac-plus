@@ -608,7 +608,8 @@ export default function App() {
         <Header preference={preference} onToggleTheme={toggleTheme} />
         {signedOut && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Sign in to Matterbridge first (open its main page), then reload this page.
+            {window.location.pathname.includes('/plugins/') ? 'Sign in to Matterbridge first (open its main page), then reload this page.'
+              : 'You are signed out. Reload this page to sign in again.' /* on the plugin's own port, where a proxy does the login */}
           </Alert>
         )}
         {unreachable && !signedOut && (

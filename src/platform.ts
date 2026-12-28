@@ -20,6 +20,7 @@
  * limitations under the License.
  */
 
+import type { Server } from 'node:http';
 import { type MatterbridgeEndpoint, MatterbridgeDynamicPlatform, type PlatformConfig } from 'matterbridge';
 import { RoboticVacuumCleaner } from 'matterbridge/devices';
 import { type AnsiLogger, debugStringify } from 'matterbridge/logger';
@@ -31,6 +32,7 @@ import { homedir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { setTimeout } from 'timers/promises';
+import { pagePort, startPageServer, stopPageServer } from './pageServer.js';
 import { PyWorker, type PyResult } from './pyWorker.js';
 import { LiveClean } from './liveMap.js';
 import type { LiveMapAnswer, OlderCleans, RunMap, VacuumClean, VacuumPart, VacuumReady, VacuumRecord, VacuumStatus, VacuumTotals } from './vacuumStatus.js';
@@ -134,6 +136,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private liveMapDue = 0;   // the same for the map
   private liveAsked : Promise<void> | undefined;
   private liveFailed = new Set<string>();
+  private pageServer : Server | undefined;   // the status page on its own port, if set
   private lastPageRequest : Promise<unknown> = Promise.resolve();   // see forPage
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
   private recordsUpTo : number | undefined;   // the start of the newest clean listed then
@@ -352,6 +355,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     // Wait for the platform to start
     await this.ready;
     await this.clearSelect();
+    await this.servePage();
 
     // Get the vacuum's nickname and MAC. Wyze can be briefly unreachable while the
     // Pi boots, so try a few times before giving up.
@@ -610,6 +614,10 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     } catch {
       // the device never started (or is gone): nothing to store; shut down the rest
     }
+    if( this.pageServer ) {
+      await stopPageServer(this.pageServer);
+      this.pageServer = undefined;
+    }
     this.worker.stop();
     await super.onShutdown(reason);
     const out : string = reason ? reason : 'none';
@@ -647,6 +655,30 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   }
 
   // Same signature as Matterbridge's; the body is ignored (nothing is ever changed).
+  // The status page on its own port, for a reverse proxy. The vacuum doesn't depend on it: a port
+  // that can't be used is said in the log, and everything else goes on.
+  private async servePage() {
+    const port = pagePort(this.config.statusPagePort);
+    if( typeof port === 'string' ) {
+      this.log.error(port);
+    }
+    if( typeof port !== 'number' || this.pageServer || this.stopping ) {
+      return;
+    }
+    const reason = (e : unknown) => e instanceof Error ? e.message : String(e);
+    try {
+      const server = await startPageServer(port, (path, query) => this.onFetch('GET', path, query), (e) => this.log.warn(`Status page: ${reason(e)}`));
+      if( this.stopping ) {
+        await stopPageServer(server);
+        return;
+      }
+      this.pageServer = server;
+      this.log.info(`Status page on http://127.0.0.1:${port}, without a login and for this computer only`);
+    } catch( e ) {
+      this.log.error(`Status page port ${port} can't be used: ${reason(e)}`);
+    }
+  }
+
   override async onFetch(method : string, path? : string, query? : Record<string, unknown>, _body? : unknown) : Promise<unknown> {
     if( method === 'GET' && path === 'vacuum' ) {
       return this.statusForPage();
