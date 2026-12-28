@@ -77,20 +77,24 @@ It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The 
 
 Matterbridge gives the page its data only while its main page is open and signed in. To open the status page on its own, for example from a phone's home screen, set **`statusPagePort`** (say 8590) and restart the plugin. The plugin then also serves the page at `http://127.0.0.1:8590/`.
 
-That port has no login, so it can only be reached from the computer Matterbridge runs on (in Docker: from inside the container), including by other programs and users there. Put a reverse proxy in front of it that uses HTTPS and lets only you in: the page can't control anything, but it shows your floor plan, where the vacuum is and when it cleans. A minimal nginx site, to which you add your own login:
+That port has no login, so it can only be reached from the computer Matterbridge runs on (in Docker: from inside the container), including by other programs and users there. Put a reverse proxy in front of it that uses HTTPS and lets only you in: the page can't control anything, but it shows your floor plan, where the vacuum is and when it cleans. A minimal nginx site:
 
 ```
 server {
   listen 8443 ssl;
   server_name home.example.com;
-  # ssl_certificate, ssl_certificate_key, and your login (auth_basic, auth_request, client certificates ...)
+  ssl_certificate     /etc/letsencrypt/live/home.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/home.example.com/privkey.pem;
+  # The login; replace it with your own if you have one. Never leave it out.
+  auth_basic           "Vacuum";
+  auth_basic_user_file /etc/nginx/vacuum.htpasswd;
   location / {
     proxy_pass http://127.0.0.1:8590;
   }
 }
 ```
 
-If the login works by sending the browser to another page, have it answer 401 under `/api/` instead; the page then says that you are signed out.
+When the proxy's login has run out (it answers 401 or sends the page's requests elsewhere), the page says that you are signed out.
 
 ## Caveats
 

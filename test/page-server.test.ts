@@ -63,6 +63,7 @@ test('the page and its files, with headers that keep it to itself', async () => 
   assert.equal(page.headers['cache-control'], 'no-cache');
   assert.match(String(page.headers['content-security-policy']), /default-src 'none'; script-src 'self';.*frame-ancestors 'none'/);
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal(page.headers['access-control-allow-origin'], undefined);
   const [script] = readdirSync('apps/frontend/build/assets').filter((f) => f.endsWith('.js'));
   const js = await get(`/assets/${script}`);
   assert.deepEqual([js.status, js.headers['content-type']], [200, 'text/javascript; charset=utf-8']);
@@ -145,6 +146,15 @@ test('in the plugin: off unless set, freed when it stops, and a port in use is o
     });
     await assert.rejects(fetch(`http://127.0.0.1:${own}/`));
   }
+  // Matterbridge restarted while the plugin was starting: the first instance is never shut down.
+  const left = initializePlugin(matterbridge, log, { ...config, statusPagePort: own } as PlatformConfig);
+  await (left as unknown as Inside).servePage();
+  await run(own, async (p) => {
+    assert.notEqual(p.pageServer, undefined, said.join('\n'));
+    assert.equal((await fetch(`http://127.0.0.1:${own}/api/vacuum`)).status, 200);
+  });
+  await assert.rejects(fetch(`http://127.0.0.1:${own}/`));
+  await left.onShutdown('test');
   await run(port, async (p) => {
     assert.equal(p.pageServer, undefined);
     assert.ok(said.some((s) => /^error Status page port \d+ can't be used: .*EADDRINUSE/.test(s)), said.join('\n'));
@@ -160,4 +170,23 @@ test('stops at once, also with a request under way', { timeout: 5000 }, async ()
   });
   await stopPageServer(second);
   await waiting;
+});
+
+test('the plugin serves it as it starts, before it has found a vacuum', async () => {
+  const own = await freePort();
+  const log = { fatal() {}, error() {}, warn() {}, notice() {}, info() {}, debug() {} } as unknown as AnsiLogger;
+  const config = JSON.parse(readFileSync('matterbridge-wyze-robovac-plus.config.json', 'utf8')) as PlatformConfig;
+  const platform = initializePlugin(matterbridge, log, { ...config, statusPagePort: own } as PlatformConfig);
+  type Inside = { ready: Promise<void>; clearSelect(): Promise<void>; findDevices(): Promise<void>; stopping: boolean };
+  const inside = platform as unknown as Inside;
+  let answered: number | undefined;
+  Object.defineProperty(inside, 'ready', { value: Promise.resolve() });
+  inside.clearSelect = async () => {};
+  inside.findDevices = async () => {
+    answered = (await fetch(`http://127.0.0.1:${own}/api/vacuum`)).status;
+    inside.stopping = true;
+  };
+  await platform.onStart('test');
+  await platform.onShutdown('test');
+  assert.equal(answered, 200);
 });

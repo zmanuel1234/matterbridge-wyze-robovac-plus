@@ -136,6 +136,7 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
   private liveMapDue = 0;   // the same for the map
   private liveAsked : Promise<void> | undefined;
   private liveFailed = new Set<string>();
+  private static lastPageServer : Server | undefined;   // of any instance: see servePage
   private pageServer : Server | undefined;   // the status page on its own port, if set
   private lastPageRequest : Promise<unknown> = Promise.resolve();   // see forPage
   private recordsOwed = 0;   // cleans that ended since recordsUpTo
@@ -654,7 +655,6 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     return `./plugins/${this.name}/?device=vacuum`;
   }
 
-  // Same signature as Matterbridge's; the body is ignored (nothing is ever changed).
   // The status page on its own port, for a reverse proxy. The vacuum doesn't depend on it: a port
   // that can't be used is said in the log, and everything else goes on.
   private async servePage() {
@@ -667,18 +667,25 @@ export class RoboVacMatterbridgeDynamicPlatform extends MatterbridgeDynamicPlatf
     }
     const reason = (e : unknown) => e instanceof Error ? e.message : String(e);
     try {
+      // Matterbridge restarts within its own process, and doesn't shut down a plugin that was still
+      // starting: that one would keep the port, and say "starting" there for ever.
+      if( RoboVacMatterbridgeDynamicPlatform.lastPageServer ) {
+        await stopPageServer(RoboVacMatterbridgeDynamicPlatform.lastPageServer);
+        RoboVacMatterbridgeDynamicPlatform.lastPageServer = undefined;
+      }
       const server = await startPageServer(port, (path, query) => this.onFetch('GET', path, query), (e) => this.log.warn(`Status page: ${reason(e)}`));
       if( this.stopping ) {
         await stopPageServer(server);
         return;
       }
-      this.pageServer = server;
+      this.pageServer = RoboVacMatterbridgeDynamicPlatform.lastPageServer = server;
       this.log.info(`Status page on http://127.0.0.1:${port}, without a login and for this computer only`);
     } catch( e ) {
       this.log.error(`Status page port ${port} can't be used: ${reason(e)}`);
     }
   }
 
+  // Same signature as Matterbridge's; the body is ignored (nothing is ever changed).
   override async onFetch(method : string, path? : string, query? : Record<string, unknown>, _body? : unknown) : Promise<unknown> {
     if( method === 'GET' && path === 'vacuum' ) {
       return this.statusForPage();

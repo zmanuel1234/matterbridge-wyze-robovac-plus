@@ -64,7 +64,7 @@ export async function startPageServer(port : number, read : PageRead, failed : (
   };
   const say = (res : ServerResponse, status : number, text : string) => answer(res, status, 'text/plain; charset=utf-8', `${text}\n`);
 
-  const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000, maxHeaderSize: 16_384 }, (req, res) => {
+  const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000, connectionsCheckingInterval: 5_000, maxHeaderSize: 16_384 }, (req, res) => {
     if( req.method !== 'GET' && req.method !== 'HEAD' ) {
       res.setHeader('Allow', 'GET, HEAD');
       say(res, 405, 'This page is read-only');

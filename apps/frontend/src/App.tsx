@@ -544,8 +544,8 @@ export default function App() {
       controller?.abort();
       controller = new AbortController();
       try {
-        const response = await fetch(`${import.meta.env.BASE_URL}api/vacuum`, { signal: controller.signal, headers: { Accept: 'application/json' } });
-        if (response.status === 401) {
+        const response = await fetch(`${import.meta.env.BASE_URL}api/vacuum`, { redirect: 'manual', signal: controller.signal, headers: { Accept: 'application/json' } });
+        if (response.status === 401 || response.type === 'opaqueredirect') {   // or sent to a proxy's login page
           // Asking again won't help (and Matterbridge logs every refused request): stop until reloaded.
           setSignedOut(true);
           stopped = true;
@@ -607,9 +607,10 @@ export default function App() {
       <Container maxWidth="md" sx={{ px: 2.5, pb: 3 }}>
         <Header preference={preference} onToggleTheme={toggleTheme} />
         {signedOut && (
-          <Alert severity="info" sx={{ mb: 2 }}>
+          // The button: opened from a phone's home screen, the page may have no other way to reload.
+          <Alert severity="info" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => window.location.reload()} sx={{ minHeight: 44, textTransform: 'none' }}>Reload</Button>}>
             {window.location.pathname.includes('/plugins/') ? 'Sign in to Matterbridge first (open its main page), then reload this page.'
-              : 'You are signed out. Reload this page to sign in again.' /* on the plugin's own port, where a proxy does the login */}
+              : 'You are signed out. Reload to sign in again.' /* on the plugin's own port, where a proxy does the login */}
           </Alert>
         )}
         {unreachable && !signedOut && (
