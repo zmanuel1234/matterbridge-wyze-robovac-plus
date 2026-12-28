@@ -15,6 +15,7 @@
   "busyStatusCheckRefreshInterval": 45,
   "idleStatusCheck1RefreshInterval": 300,
   "idleStatusCheck2RefreshInterval": 60,
+  "statusPagePort": 0,
   "pythonPath": "python3",
   "tokenFile": ""
 }

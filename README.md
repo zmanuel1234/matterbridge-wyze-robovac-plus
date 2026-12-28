@@ -71,7 +71,30 @@ Matterbridge shows a globe icon for the plugin on its Home page, in the plugin's
 
 Inside Matterbridge's dialog it follows Matterbridge's theme (dark unless changed there); in a tab of its own, the OS or browser setting. The button at the top right switches it to light, dark or back to automatic.
 
-It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It only reads from the plugin (the state, the recent cleans and the maps), and never gets a setting, login detail or token. From Matterbridge 3.11.2 on, Matterbridge only answers it for someone signed in to its UI (on 3.11.0 and 3.11.1 anyone who can reach Matterbridge's port can read it). The globe icon on the vacuum's row and double-click for a new tab need Matterbridge 3.11.1 or later; on 3.11.0 the page opens from the plugin's row.
+It is read-only: the vacuum is controlled from Home, Alexa or the Wyze app. The page refreshes every 5 seconds while it is open and stops when it is closed or hidden. It only reads from the plugin (the state, the recent cleans and the maps), and never gets a setting, login detail or token. From Matterbridge 3.11.2 on, Matterbridge only answers it for someone signed in to its UI (on 3.11.0 and 3.11.1 anyone who can reach Matterbridge's port can read it). This doesn't cover the page's own port, described below. The globe icon on the vacuum's row and double-click for a new tab need Matterbridge 3.11.1 or later; on 3.11.0 the page opens from the plugin's row.
+
+### On a port of its own, behind a reverse proxy
+
+Matterbridge gives the page its data only while its main page is open and signed in. To open the status page on its own, for example from a phone's home screen, set **`statusPagePort`** (say 8590) and restart the plugin. The plugin then also serves the page at `http://127.0.0.1:8590/`.
+
+That port has no login, so it can only be reached from the computer Matterbridge runs on (in Docker: from inside the container), including by other programs and users there. Put a reverse proxy in front of it that uses HTTPS and lets only you in: the page can't control anything, but it shows your floor plan, where the vacuum is and when it cleans. A minimal nginx site:
+
+```
+server {
+  listen 8443 ssl;
+  server_name home.example.com;
+  ssl_certificate     /etc/letsencrypt/live/home.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/home.example.com/privkey.pem;
+  # The login; replace it with your own if you have one. Never leave it out.
+  auth_basic           "Vacuum";
+  auth_basic_user_file /etc/nginx/vacuum.htpasswd;
+  location / {
+    proxy_pass http://127.0.0.1:8590;
+  }
+}
+```
+
+When the proxy's login has run out (it answers 401 or sends the page's requests elsewhere), the page says that you are signed out.
 
 ## Caveats
 
@@ -119,6 +142,7 @@ Use the plugin's settings in the Matterbridge browser interface to enter your Wy
 - **`passwordFile`**, **`apiKeyFile`**, **`totpKeyFile`** – Instead of `password`, `api_key` or `totpKey`: the full path of a file holding only that secret (see **Keeping your Wyze login private** below). A file set here is always used instead of the setting it replaces; one that can't be read is an error, never a quiet fallback to the setting.
 - **`pythonPath`** – The Python interpreter that has `wyze-sdk` installed, e.g. the `python` inside a virtual environment. Defaults to `python3`.
 - **`tokenFile`** – Where Wyze access/refresh tokens are cached (owner-only file). Defaults to `~/.matterbridge/wyze-robovac/tokens.json`. The plugin keeps a few small files next to it: the vacuum found last time (`vacuum.json`, used when Wyze can't be reached at startup) and the run-mode numbers (`run-modes.json`). A folder the plugin creates, or its own `wyze-robovac` folder, is made owner-only; an existing folder you name is left as it is.
+- **`statusPagePort`** – Also serves the status page on this port, for a reverse proxy on the same computer (see **On a port of its own** above). 1024 to 65535. Defaults to 0 (off).
 - **`busyStatusCheckRefreshInterval`** – Seconds between status checks while the vacuum is cleaning, paused or returning to the dock. Defaults to 45 (minimum 25, maximum 3600).
 - **`idleStatusCheck1RefreshInterval`** – Seconds between status checks when docked with a full battery, and while the vacuum is offline. Defaults to 300 (5 min, the minimum). This is also how quickly a run started outside Home shows up.
 - **`idleStatusCheck2RefreshInterval`** – Seconds between status checks when docked and charging. Defaults to 60 (1 min, the minimum; maximum 3600).

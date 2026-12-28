@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0 - 2026-12-28
+
+The status page on a port of its own, for use behind a reverse proxy.
+
+- New optional setting "Status page port", off by default. With it, the plugin also serves the read-only page itself, so it works without Matterbridge's main page being open. The port has no login and can only be reached from the same computer: a proxy such as nginx decides who may see the page. See the README.
+
 ## 1.12.0 - 2026-12-27
 
 The room being cleaned, in Home and on the status page.

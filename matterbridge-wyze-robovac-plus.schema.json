@@ -118,6 +118,14 @@
       "minimum": 60,
       "maximum": 3600
     },
+    "statusPagePort": {
+      "title": "Status page port (optional)",
+      "description": "Only for reaching the status page through a reverse proxy such as nginx. The plugin then also serves the read-only page on this port, for this computer only and without a login: the proxy must decide who may see it (it shows the floor plan and when the vacuum cleans; see the README). 1024 to 65535, not used by anything else. Default 0: off. Restart the plugin after a change.",
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 65535
+    },
     "pythonPath": {
       "title": "Python interpreter",
       "description": "Python used to run the helpers, e.g. the python inside a virtual environment that has wyze-sdk installed (/opt/wyze-venv/bin/python). Default: python3",
